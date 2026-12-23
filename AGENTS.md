@@ -141,9 +141,13 @@ style rendering. Add document persistence once the new transform model is stable
 ## Implemented GPU features and verification
 
 `gpu-app/tse_gpu/app.py`: PySide6 window, source/transform/output panels, open image,
-aspect-preserving GPU preview, output width/height, supersampling and PNG save.
+centered 1×1 square GPU preview, output width/height, supersampling and PNG save.
+Preview always maps the whole image domain into a square, independent of source
+aspect ratio, crop bounds and the chosen export dimensions.
 `transform_controls.py`: type picker, add, select, move up/down, remove and reset;
 each node retains independent values, repeated types and empty stacks are supported.
+`numeric_control.py`: per-parameter Slider/Number switch with synchronized values,
+slider readouts and shared bounds. Editor switching changes only UI presentation.
 `transforms.py`: immutable Wrap/Crop control state, independent of Qt/GL resources.
 
 `gpu-app/tse_gpu/renderer.py` and `shaders/`: one persistent source texture,
@@ -182,7 +186,8 @@ stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
 interpolation, supersampling, viewport origin, source replacement, invalid sizes
 and transfer/uniform/shader-build counts. The UI smoke test uses the actual Qt GL
 context, exercises add/move/remove/reset, selection and independent values, bounds,
-empty stacks, renders and saves output, resizes, and checks GL errors. Its explicit
+slider/number switching without state or GPU writes, empty stacks, renders and saves
+output, verifies the square preview in wide/tall windows, and checks GL errors. Its explicit
 screenshot readback is test-only. Do not silently skip GPU tests when GPU setup fails.
 
 Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.

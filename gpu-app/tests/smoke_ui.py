@@ -14,6 +14,26 @@ window.show()
 errors = []
 
 
+def check_square_preview():
+    capture = window.preview.grabFramebuffer()  # Test-only readback.
+    width, height = capture.width(), capture.height()
+    side = min(width, height)
+    left, bottom = (width - side) // 2, (height - side) // 2
+    top = height - bottom - side
+    uniforms = window.preview.renderer._uniforms
+    assert uniforms['output_size'] == (float(side), float(side))
+    assert uniforms['viewport_origin'] == (float(left), float(bottom))
+    # Generated source has blue=0 everywhere. Check all four square edges are
+    # painted, and any surrounding margin has the blue=33 clear color.
+    for x, y in ((left, top + side // 2), (left + side - 1, top + side // 2),
+                 (left + side // 2, top), (left + side // 2, top + side - 1)):
+        assert capture.pixelColor(x, y).blue() == 0
+    if left:
+        assert abs(capture.pixelColor(0, height // 2).blue() - 33) <= 1
+    if top:
+        assert abs(capture.pixelColor(width // 2, 0).blue() - 33) <= 1
+
+
 def check():
     try:
         assert window.preview.renderer is not None, window.statusBar().currentMessage()
@@ -28,13 +48,36 @@ def check():
         assert not controls.up_button.isEnabled() and not controls.down_button.isEnabled()
         controls.offset.setValue(.25)
         app.processEvents()
+        check_square_preview()
+        # Swapping editors changes presentation only, with no document edits,
+        # shader rebuilds or uniform writes. Both editors share one value.
+        renderer = window.preview.renderer
+        writes, builds = renderer.uniform_writes, renderer.program_build_count
+        events = []
+        controls.changed.connect(events.append)
+        controls.offset.mode_button.click()
+        app.processEvents()
+        assert controls.offset.spinner.isHidden() and not controls.offset.slider_page.isHidden()
+        assert controls.offset.slider.value() == 250
+        assert not events
+        assert renderer.uniform_writes == writes and renderer.program_build_count == builds
+        controls.changed.disconnect(events.append)
+        controls.offset.slider.setValue(375)
+        assert controls.offset.value() == .375 and controls.nodes == (Wrap(.375),)
+        controls.offset.mode_button.click()
+        assert not controls.offset.spinner.isHidden() and controls.offset.slider_page.isHidden()
+        controls.offset.spinner.setValue(.25)
+        assert controls.offset.slider.value() == 250
         result = window.preview.export_image((8,4), 1)
         assert result.getpixel((0,0)) == (60,0,0,255)
 
         controls.type_picker.setCurrentIndex(1)
         controls.add_button.click()
         for name, value in dict(left=.25, top=0, right=.75, bottom=1).items():
-            controls.crop_fields[name].setValue(value)
+            field = controls.crop_fields[name]
+            field.mode_button.click()
+            field.slider.setValue(round(value * 1000))
+            assert field.spinner.value() == value
         assert controls.nodes == (Wrap(.25), Crop(.25,0,.75,1))
         assert controls.up_button.isEnabled() and not controls.down_button.isEnabled()
         app.processEvents()
@@ -52,7 +95,8 @@ def check():
         assert controls.offset.value() == .25
         controls.type_picker.setCurrentIndex(0)
         controls.add_button.click()
-        controls.slider.setValue(125)
+        controls.offset.mode_button.click()
+        controls.offset.slider.setValue(125)
         assert controls.nodes == (Wrap(.25), Crop(.25,0,.75,1), Wrap(.125))
         controls.up_button.click()
         assert controls.list.currentRow() == 1 and controls.offset.value() == .125
@@ -61,8 +105,9 @@ def check():
         controls.reset_button.click()
         assert controls.nodes == (Wrap(.25), Crop(), Wrap(.125))
         # Bounds cannot cross, even when a spinbox receives an invalid value.
-        controls.crop_fields['left'].setValue(1)
+        controls.crop_fields['left'].slider.setValue(1000)
         assert controls.nodes[1].left < controls.nodes[1].right
+        assert controls.crop_fields['left'].slider.maximum() == 899
         controls.reset_button.click()
         controls.remove_button.click()
         assert controls.nodes == (Wrap(.25), Wrap(.125))
@@ -85,6 +130,7 @@ def check():
         assert controls.crop_fields['left'].value() == .1
         controls.list.setCurrentRow(0)
         assert controls.crop_fields['left'].value() == .3
+        assert controls.crop_fields['left'].slider.value() == 300
         controls.reset_button.click()
         assert controls.nodes == (Crop(), Crop())
         controls.list.setCurrentRow(1)
@@ -98,8 +144,11 @@ def check():
         assert Image.open(output / 'rendered.png').size == (9,5)
         window.resize(900, 600)
         app.processEvents()
-        window.preview.grabFramebuffer()  # Test-only preview readback.
+        check_square_preview()
         window.grab().save(str(output / 'ui.png'))
+        window.resize(760, 900)
+        app.processEvents()
+        check_square_preview()
         assert window.preview.renderer.upload_count == 1
         assert window.preview.renderer.readback_count == 5
         assert window.preview.renderer.ctx.error == 'GL_NO_ERROR'

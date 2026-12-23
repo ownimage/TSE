@@ -33,6 +33,8 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
    to delete it. Each row keeps its own settings when moved or selected again.
    Removing every row shows the original image. **Reset selected transform**
    restores that row's defaults.
+   Each parameter has a **Slider / Number** button to switch its editor. Values
+   and limits are shared between both modes; sliders show a numeric readout.
 3. Try the transforms:
 
    - **Horizontal wrap** implements the original Rotate with Point disabled:
@@ -51,8 +53,9 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 5. Save PNG (Ctrl+Shift+S). Transparency is preserved; the preview checkerboard
    is excluded from output.
 
-The preview preserves source aspect ratio. Width and height are independent
-export controls, so changing their ratio stretches the exported unit square.
+The preview always scales the complete result into a centered 1×1 square,
+including rectangular source images and cropped regions. Width and height are
+independent export controls, so their ratio determines the saved image's shape.
 Preview uses one sample/pixel at viewport resolution; supersampled export may
 look smoother. Sampling, wrap, interpolation, alpha averaging and preview
 compositing all execute in the shader. Image decoding/encoding and EXIF orientation
@@ -82,7 +85,8 @@ The renderer tests execute real GL shaders, including crop coordinates, inverse
 stack order, repeated types, empty stacks, composition without intermediate
 filtering, and resource/uniform counts. The UI smoke test exercises the picker,
 add/move/remove/reset, selection and independent row values, bounds validation,
-empty stacks, preview, PNG export and resize. It briefly opens a window and writes
+slider/number switching without changing state or GPU resources, empty stacks,
+square preview in wide and tall windows, PNG export and resize. It briefly opens a window and writes
 generated input, PNG output and a UI capture to the ignored `.test-output/`
 directory. These tests passed on an NVIDIA RTX 4090 / Windows.
 

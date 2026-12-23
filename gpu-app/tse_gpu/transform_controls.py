@@ -1,11 +1,12 @@
 """Ordered transform controls. Editing state does not touch GL resources."""
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider,
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (QComboBox, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QListWidget, QPushButton,
     QVBoxLayout, QWidget)
 
+from .numeric_control import NumericControl
 from .transforms import TRANSFORM_TYPES, Crop, Wrap
 
 
@@ -53,18 +54,8 @@ class TransformStack(QGroupBox):
         wrap_layout = QVBoxLayout(wrap_page)
         wrap_layout.setContentsMargins(0, 0, 0, 0)
         wrap_layout.addWidget(QLabel('Horizontal offset (unit square)'))
-        self.slider = QSlider(Qt.Horizontal)
-        self.slider.setRange(0, 1000)
-        self.slider.setAccessibleName('Horizontal offset')
-        self.offset = QDoubleSpinBox()
-        self.offset.setRange(0, 1)
-        self.offset.setDecimals(3)
-        self.offset.setSingleStep(.01)
-        self.offset.setSuffix(' turns')
-        self.offset.setAccessibleName('Horizontal offset in turns')
-        self.slider.valueChanged.connect(lambda value: self.offset.setValue(value / 1000))
+        self.offset = NumericControl('Horizontal offset in turns', suffix=' turns')
         self.offset.valueChanged.connect(self.change_offset)
-        wrap_layout.addWidget(self.slider)
         wrap_layout.addWidget(self.offset)
         editor_layout.addWidget(wrap_page)
 
@@ -76,11 +67,7 @@ class TransformStack(QGroupBox):
         crop_layout.addRow(crop_hint)
         self.crop_fields = {}
         for name in ('left', 'top', 'right', 'bottom'):
-            field = QDoubleSpinBox()
-            field.setDecimals(3)
-            field.setSingleStep(.01)
-            field.setRange(0, 1)
-            field.setAccessibleName(f'Crop {name}')
+            field = NumericControl(f'Crop {name}')
             field.valueChanged.connect(lambda value, name=name: self.change_crop(name, value))
             self.crop_fields[name] = field
             crop_layout.addRow(name.capitalize(), field)
@@ -113,10 +100,9 @@ class TransformStack(QGroupBox):
         node = self.nodes[row]
         if isinstance(node, Wrap):
             self.show_editor(1)
-            for field, value in ((self.offset, node.offset), (self.slider, round(node.offset * 1000))):
-                field.blockSignals(True)
-                field.setValue(value)
-                field.blockSignals(False)
+            self.offset.blockSignals(True)
+            self.offset.setValue(node.offset)
+            self.offset.blockSignals(False)
         else:
             self.show_editor(2)
             # Update all bounds with signals blocked: changing selection must

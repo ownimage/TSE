@@ -31,7 +31,6 @@ class Preview(QOpenGLWidget):
         super().__init__()
         self.renderer = None
         self.transforms = ()
-        self.image_size = (1, 1)
         self.setMinimumSize(320, 240)
 
     def initializeGL(self):
@@ -61,7 +60,6 @@ class Preview(QOpenGLWidget):
         self.makeCurrent()
         try:
             self.renderer.upload(size, rgba)
-            self.image_size = size
         finally:
             self.doneCurrent()
         self.update()
@@ -77,10 +75,11 @@ class Preview(QOpenGLWidget):
         if self.renderer.texture:
             dpr = self.devicePixelRatioF()
             width, height = round(self.width()*dpr), round(self.height()*dpr)
-            scale = min(width/self.image_size[0], height/self.image_size[1])
-            w, h = (max(1, round(n*scale)) for n in self.image_size)
-            self.renderer.draw(target, (w, h), self.transforms, checker=True,
-                viewport=((width-w)//2, (height-h)//2, w, h))
+            # The image domain is always the full 1×1 unit square, independent
+            # of source aspect ratio, crop bounds and export dimensions.
+            side = max(1, min(width, height))
+            self.renderer.draw(target, (side, side), self.transforms, checker=True,
+                viewport=((width-side)//2, (height-side)//2, side, side))
         # Borrowed Qt FBO wrappers must not be released (Qt owns the GL resource).
 
     def export_image(self, size, samples):
