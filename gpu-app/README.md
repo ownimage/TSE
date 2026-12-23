@@ -48,6 +48,48 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 5. Save PNG (Ctrl+Shift+S). Transparency is preserved; the preview checkerboard
    is excluded from output. PNG files include the chosen DPI metadata.
 
+## Before / After and image controls
+
+The right-hand **Before** and **After** tabs normally compare the selected
+transform's input and output. Before includes all earlier transforms; After
+includes the selected transform and all earlier ones. Select the last row to
+view the final result. **Compare → Whole stack** compares the original source
+with the complete stack instead.
+
+**Show controls** displays guides for the selected transform in its local input
+or output space. Solid colored lines and circular handles can be dragged; dashed
+lines are reference guides. Dragging updates the same numeric/slider parameters,
+with the same precision and validation. **Escape** restores the values at the
+start of the current drag. Guides align with the centered unit square, including
+after resize and at fractional display scales.
+
+| Transform | Before controls | After controls |
+| --- | --- | --- |
+| Crop | Rectangle edges, corners, and center handle to move the whole crop | — |
+| Border | — | Interior rectangle edges, corners, and move handle |
+| Circle Mask | — | Diameter and inner blend circles, with separate handles |
+| Horizontal wrap / linear Rotate | Source offset line | Output seam line (inverse offset) |
+| Point Rotate | — | Free rotation handle and source-boundary outline |
+| Polar / Square Polar | Rotation offset line | Radial rotation seam; Polar also shows its circle boundary |
+| Soft Square Polar | Rotation seam | — |
+| Layer Cake | — | Layer cutoff line |
+| Quad Space | Four source divider lines | Fixed quarter guides |
+| Variable Stretch | Low/high source anchors and cutoff | Lowest/highest output breakpoints; center, width and blend boundaries when width restriction is enabled |
+| Rule of Thirds | P/Q/R/S anchors and eight crop-edge endpoint handles | Fixed thirds grid |
+
+Fixed rotation presets show reference guides; choose Free to drag the angle.
+Controls such as power, spline gradient, colors and boolean options remain in
+the left panel. The hint below the image identifies when handles are on the other
+tab. In Whole stack mode, guides appear only when the selected node's coordinates
+match that view (first node on Before, last node on After). Switch to Selected
+transform to edit an intermediate node directly.
+
+**Save PNG always exports the complete stack without guides**, regardless of the
+visible tab, comparison scope or selected row. Both tabs use one GL widget/context
+and the same source texture; there is no source upload or image readback on tab
+switches or drags. Up to eight shader/VAO combinations are cached by topology,
+so revisiting a warmed Before/After view reuses its program and uniform cache.
+
 ## Implemented transforms
 
 | Transform | Behavior and controls |
@@ -108,10 +150,12 @@ From this directory:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m tests.smoke_ui
+.\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-The 23 renderer/settings tests execute real GL shaders, including comparisons
-against test-only scalar translations of the executable Java formulas. They cover
+The 33 automated tests cover control-space geometry/drag constraints and execute
+real GL shaders, including comparisons against test-only scalar translations of
+the executable Java formulas. They cover
 every node, non-default parameters, quarter-turn direction, skewed Rule of Thirds
 crops, both spline branches, alpha composition, inverse stack order, supersampling,
 repeated types, empty stacks, singular controls and resource/uniform counts.
@@ -122,14 +166,18 @@ removes all types, checks slider/number switching and validation, exports PNG wi
 DPI, exercises output presets and verifies the square preview in wide and tall
 windows at fractional display scale. It writes generated files and UI captures to
 the ignored `.test-output/` directory. These tests passed on an NVIDIA RTX 4090 /
-Windows. No Java runtime/Maven build was used for these checks.
+Windows. The overlay smoke test sends actual Qt mouse gestures for every supported
+handle type, verifies selected/whole-stack image comparison, resizing, Escape,
+selection changes, shader reuse, transfer counts and guide-free full-stack export.
+Its explicit framebuffer captures are test-only. No Java runtime/Maven build was
+used for these checks.
 
 ## Current scope
 
 All registered legacy transforms except Woodcut and CannyEdge have an implemented
 GPU equivalent; Output's functionality lives in the output panel. Canny raster
-processing, its chain/segment/vector editing and styling, Woodcut, project
-persistence and interactive image overlays are later work.
+processing, its chain/segment/vector editing and styling, Woodcut and project
+persistence are later work.
 There are no placeholder controls or CPU transformation paths.
 
 Supersampling supports 1–8 per axis. Export is bounded by the device texture/

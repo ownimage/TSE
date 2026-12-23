@@ -13,6 +13,7 @@ from .transforms import TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate,
 
 class TransformStack(QGroupBox):
     changed = Signal(object)
+    selectionChanged = Signal(int)
 
     def __init__(self):
         super().__init__('2 · Transform stack')
@@ -33,6 +34,7 @@ class TransformStack(QGroupBox):
         self.list.setAccessibleName('Transform stack')
         self.list.setFixedHeight(110)
         self.list.currentRowChanged.connect(self.select_transform)
+        self.list.currentRowChanged.connect(self.selectionChanged)
         layout.addWidget(self.list)
         actions = QHBoxLayout()
         self.up_button = QPushButton('↑ Up')
@@ -103,6 +105,7 @@ class TransformStack(QGroupBox):
         self.list.setCurrentRow(selected)
         self.list.blockSignals(False)
         self.select_transform(selected)
+        self.selectionChanged.emit(selected)
 
     def select_transform(self, row, clear_message=True):
         if clear_message:
@@ -185,10 +188,13 @@ class TransformStack(QGroupBox):
         self.changed.emit(self.nodes)
 
     def change_parameter(self, name, value):
+        self.edit_selected({name:value})
+
+    def edit_selected(self, changes):
         row = self.list.currentRow()
         if 0 <= row < len(self.nodes):
             try:
-                node = replace(self.nodes[row], **{name: value})
+                node = replace(self.nodes[row], **changes)
             except ValueError as exc:
                 self.validation_message.setText(str(exc))
                 self.select_transform(row, clear_message=False)

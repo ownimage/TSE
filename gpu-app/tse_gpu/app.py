@@ -3,16 +3,18 @@ import sys
 
 import moderngl
 from PIL import Image, ImageOps
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QSurfaceFormat, QAction
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton,
-    QSpinBox, QComboBox, QFileDialog, QMessageBox, QScrollArea)
+    QSpinBox, QComboBox, QCheckBox, QTabBar, QFileDialog, QMessageBox, QScrollArea)
 
 from .renderer import Renderer
 from .transform_controls import TransformStack
 from .output_settings import OUTPUT_PRESETS
+from .overlay_canvas import OverlayCanvas
+from .overlay_controls import guides
 
 
 def configure_opengl():
@@ -32,7 +34,13 @@ class Preview(QOpenGLWidget):
         super().__init__()
         self.renderer = None
         self.transforms = ()
+        self.display_transforms = None
+        self.overlay = OverlayCanvas(self)
         self.setMinimumSize(320, 240)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.overlay.setGeometry(self.rect())
 
     def initializeGL(self):
         try:
@@ -80,8 +88,12 @@ class Preview(QOpenGLWidget):
             # The image domain is always the full 1×1 unit square, independent
             # of source aspect ratio, crop bounds and export dimensions.
             side = max(1, min(width, height))
-            self.renderer.draw(target, (side, side), self.transforms, checker=True,
-                viewport=((width-side)//2, (height-side)//2, side, side))
+            left,bottom = (width-side)//2,(height-side)//2
+            stack = self.transforms if self.display_transforms is None else self.display_transforms
+            self.renderer.draw(target, (side, side), stack, checker=True,
+                viewport=(left,bottom,side,side))
+            sx,sy = self.width()/width,self.height()/height
+            self.overlay.set_image_rect(QRectF(left*sx,(height-bottom-side)*sy,side*sx,side*sy))
         # Borrowed Qt FBO wrappers must not be released (Qt owns the GL resource).
 
     def export_image(self, size, samples):
@@ -186,7 +198,37 @@ class Window(QMainWindow):
         root = QWidget()
         layout = QHBoxLayout(root)
         layout.addWidget(scroll)
-        layout.addWidget(self.preview, 1)
+        comparison = QVBoxLayout()
+        view_options = QHBoxLayout()
+        self.comparison_scope = QComboBox()
+        self.comparison_scope.addItems(['Selected transform','Whole stack'])
+        self.comparison_scope.setAccessibleName('Before and After comparison scope')
+        view_options.addWidget(QLabel('Compare'))
+        view_options.addWidget(self.comparison_scope)
+        view_options.addStretch()
+        self.show_guides = QCheckBox('Show controls')
+        self.show_guides.setChecked(True)
+        view_options.addWidget(self.show_guides)
+        comparison.addLayout(view_options)
+        self.preview_tabs = QTabBar()
+        self.preview_tabs.addTab('Before')
+        self.preview_tabs.addTab('After')
+        self.preview_tabs.setCurrentIndex(1)
+        comparison.addWidget(self.preview_tabs)
+        self.comparison_label = QLabel()
+        self.comparison_label.setWordWrap(True)
+        comparison.addWidget(self.comparison_label)
+        comparison.addWidget(self.preview,1)
+        self.overlay_hint = QLabel()
+        self.overlay_hint.setWordWrap(True)
+        comparison.addWidget(self.overlay_hint)
+        layout.addLayout(comparison,1)
+        self.comparison_scope.currentIndexChanged.connect(lambda: self.update_comparison(cancel=True))
+        self.preview_tabs.currentChanged.connect(lambda: self.update_comparison(cancel=True))
+        self.show_guides.toggled.connect(lambda: self.update_comparison(cancel=True))
+        self.transform_stack.selectionChanged.connect(lambda: self.update_comparison(cancel=True))
+        self.preview.overlay.edited.connect(self.transform_stack.edit_selected)
+        self.update_comparison()
         self.setCentralWidget(root)
         for name, shortcut, callback in [('Open image…', 'Ctrl+O', self.open_image), ('Save PNG…', 'Ctrl+Shift+S', self.save_image)]:
             action = QAction(name, self)
@@ -200,6 +242,39 @@ class Window(QMainWindow):
 
     def change_transforms(self, nodes):
         self.preview.transforms = nodes
+        self.update_comparison()
+
+    def update_comparison(self, cancel=False):
+        nodes = self.transform_stack.nodes
+        row = self.transform_stack.list.currentRow()
+        side = 'before' if self.preview_tabs.currentIndex() == 0 else 'after'
+        selected = 0 <= row < len(nodes)
+        node = nodes[row] if selected else None
+        whole = self.comparison_scope.currentIndex() == 1
+        if whole:
+            self.preview.display_transforms = () if side == 'before' else nodes
+            self.comparison_label.setText('Original source' if side == 'before' else 'Complete stack result')
+            local = selected and (row == 0 if side == 'before' else row == len(nodes)-1)
+        elif selected:
+            self.preview.display_transforms = nodes[:row] if side == 'before' else nodes[:row+1]
+            self.comparison_label.setText(f'{side.capitalize()} {row+1} · {node.title}')
+            local = True
+        else:
+            self.preview.display_transforms = ()
+            self.comparison_label.setText('Source image · no transform selected')
+            local = False
+        ready = self.preview.renderer is not None and self.preview.renderer.texture is not None
+        enabled = self.show_guides.isChecked() and local and ready
+        self.preview.overlay.set_scene(node,side,enabled,cancel)
+        if whole and selected and not local and self.show_guides.isChecked():
+            hint = 'Choose Selected transform to edit its controls on the image.'
+        elif enabled and any(item.draggable for item in guides(node,side)):
+            hint = 'Drag colored lines or handles; Escape cancels a drag.'
+        elif enabled and any(item.draggable for item in guides(node,'after' if side == 'before' else 'before')):
+            hint = 'Draggable controls for this transform are on the other tab.'
+        else:
+            hint = ''
+        self.overlay_hint.setText((hint+'  ' if hint else '')+'Save PNG always exports the complete stack without guides.')
         self.preview.update()  # Qt coalesces repeated events; no image upload/readback.
 
     def update_sample_label(self):
@@ -239,6 +314,7 @@ class Window(QMainWindow):
                 self.original_size_button.setEnabled(True)
             self.source = Path(path)
             self.source_label.setText(f'{self.source.name}\n{image.width} × {image.height}')
+            self.update_comparison(cancel=True)
             self.save_button.setEnabled(True)
             self.statusBar().showMessage(f'GPU: {self.preview.renderer.device} · Source uploaded once')
         except Exception as exc:

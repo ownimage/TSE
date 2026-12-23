@@ -47,6 +47,7 @@ def check():
         source.putdata([(x * 30, y * 60, 0, 255) for y in range(4) for x in range(8)])
         source.save(output / 'source.png')
         window.load_path(str(output / 'source.png'))
+        window.show_guides.setChecked(False)  # Pixel assertions inspect the image alone.
         controls = window.transform_stack
         assert controls.list.count() == 1
         assert not controls.up_button.isEnabled() and not controls.down_button.isEnabled()

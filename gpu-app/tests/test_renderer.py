@@ -190,6 +190,41 @@ class RendererTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Crop(*bounds)
 
+    def test_comparison_switches_cache_pipelines_and_refresh_values(self):
+        pixels = bytes(c for x in range(8) for c in (x*30,0,0,255))
+        self.renderer.upload((8,1),pixels)
+        before = (Wrap(.125),)
+        after = (Wrap(.125),Crop(.25,0,.75,1))
+        self.result((8,1),transforms=before)
+        expected = self.result((8,1),transforms=after).tobytes()
+        builds = self.renderer.program_build_count
+        for _ in range(3):
+            self.assertEqual(self.result((8,1),transforms=()).tobytes(),pixels)
+            self.result((8,1),transforms=before)
+            self.assertEqual(self.result((8,1),transforms=after).tobytes(),expected)
+        self.assertEqual(self.renderer.program_build_count,builds)
+        changed = self.result((8,1),transforms=(Wrap(.25),after[1])).tobytes()
+        self.assertNotEqual(changed,expected)
+        self.result((8,1),transforms=before)
+        self.assertEqual(self.result((8,1),transforms=after).tobytes(),expected)
+        self.assertEqual(self.renderer.upload_count,1)
+
+    def test_comparison_cache_is_bounded_and_evicted_pipelines_rebuild(self):
+        self.renderer.upload((1,1),bytes([30,60,90,255]))
+        target = self.ctx.simple_framebuffer((8,8))
+        try:
+            for count in range(1,12):
+                self.renderer.draw(target,(8,8),(Wrap(.1),)*count)
+            self.assertLessEqual(len(self.renderer._pipelines),8)
+            builds = self.renderer.program_build_count
+            self.renderer.draw(target,(8,8),(Wrap(.1),))
+            self.assertEqual(self.renderer.program_build_count,builds+1)
+            self.assertEqual(self.renderer.upload_count,1)
+            self.assertEqual(self.renderer.readback_count,0)
+            self.assertEqual(self.ctx.error,'GL_NO_ERROR')
+        finally:
+            target.release()
+
 
 if __name__ == '__main__':
     unittest.main()

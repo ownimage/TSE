@@ -1,5 +1,6 @@
 """GL resources owned by one current context; no Qt or CPU pixel transforms."""
 from pathlib import Path
+from collections import OrderedDict
 import moderngl
 
 from .transforms import TRANSFORM_TYPES
@@ -17,6 +18,7 @@ class Renderer:
         self.program = None
         self.vao = None
         self._topology = None
+        self._pipelines = OrderedDict()
         self.program_build_count = 0
         self.texture = None
         self._uniforms = {}
@@ -31,6 +33,11 @@ class Renderer:
         if any(kind not in TRANSFORM_TYPES for kind in topology):
             raise ValueError('Unsupported transform type.')
         if topology == self._topology:
+            return
+        if topology in self._pipelines:
+            self.program,self.vao,self._uniforms = self._pipelines[topology]
+            self._pipelines.move_to_end(topology)
+            self._topology = topology
             return
         declarations, steps = [], []
         # RenderService visits the last node first. Compose coordinates once per
@@ -48,12 +55,16 @@ class Renderer:
         except Exception:
             program.release()
             raise
-        if self.vao is not None:
-            self.vao.release()
-            self.program.release()
         self.program, self.vao = program, vao
         self._topology = topology
-        self._uniforms.clear()
+        self._uniforms = {}
+        self._pipelines[topology] = (program,vao,self._uniforms)
+        # A bounded set keeps Before/After switching fast without retaining every
+        # stack topology ever edited. All pipelines share the one source texture.
+        if len(self._pipelines) > 8:
+            _,(old_program,old_vao,_) = self._pipelines.popitem(last=False)
+            old_vao.release()
+            old_program.release()
         self.program_build_count += 1
 
     @property
@@ -122,5 +133,7 @@ class Renderer:
         if self.texture is not None:
             self.texture.release()
             self.texture = None
-        self.vao.release()
-        self.program.release()
+        for program,vao,_ in self._pipelines.values():
+            vao.release()
+            program.release()
+        self._pipelines.clear()

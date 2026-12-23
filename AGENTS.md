@@ -144,10 +144,23 @@ style rendering. Add document persistence once the new transform model is stable
 centered 1×1 square GPU preview, output width/height, supersampling and PNG save.
 Preview always maps the whole image domain into a square, independent of source
 aspect ratio, crop bounds and the chosen export dimensions.
+Before/After tabs share this GL widget/context and source texture. Default scope
+compares the selected node's input/output stack prefixes; Whole stack compares
+the source/final result. Export always evaluates the complete stack without UI
+guides, regardless of the displayed tab/scope/selection.
 `transform_controls.py`: type picker, add, select, move up/down, remove and reset;
 each node retains independent values, repeated types and empty stacks are supported.
 `numeric_control.py`: per-parameter Slider/Number switch with synchronized values,
 slider readouts and shared bounds. Editor switching changes only UI presentation.
+`overlay_controls.py`: small vector guide geometry and parameter drag mapping,
+with Crop input-space handles, Border/CircleMask output-space handles, rotation
+and polar seams, LayerCake cutoff, QuadSpace dividers, split input/output stretch
+anchors/regions, and RuleOfThirds input anchors/crop edges plus output thirds.
+`overlay_canvas.py`: transparent Qt vector overlay, hit testing, atomic edits,
+bound-constrained dragging and Escape cancellation. It never processes image
+pixels. Dashed reference guides are not draggable; non-geometric parameters stay
+in the left panel. Whole-stack guides are hidden unless the selected node's local
+coordinates match that view (first node Before / last node After).
 `transforms.py`: immutable state and parameter descriptions for Wrap, Crop,
 Border, CircleMask, Rotate, Polar, SquarePolar, SoftSquarePolar, LayerCake,
 QuadSpace, VariableStretch3 and RuleOfThirds, independent of Qt/GL resources.
@@ -156,7 +169,8 @@ presets, physical dimensions converted using DPI, alongside custom pixel sizes,
 original size, last saved size and PNG DPI metadata in the output panel.
 
 `gpu-app/tse_gpu/renderer.py`, `shader_nodes.py` and `shaders/`: one persistent source texture,
-one shader/VAO shared by preview and export, cached uniform values, GPU bilinear
+up to eight cached shader/VAO combinations keyed by topology, shared by preview
+and export, with separate cached uniform values per program, GPU bilinear
 sampling and supersampling. Horizontal wrap is exactly the horizontal
 wrap branch of legacy `RotateTransform.linearRotate`: `x = mod1(x + offset)`.
 Crop implements the legacy affine rectangle formula. Its UI uses top-left
@@ -181,7 +195,7 @@ Invalid/collapsed crop geometry and singular stretch bounds are rejected by the
 model/UI. Parameter edits never rebuild shaders; changed small geometry vectors
 are written only when needed.
 Woodcut and CannyEdge remain deferred at the user's request. Project persistence
-and interactive image overlays are not implemented. Do not describe this as a
+is not implemented. Do not describe this as a
 complete port of the entire Java application's UI/features.
 
 Export allocates an output-sized FBO and reads it once; it does not upload the
@@ -202,9 +216,11 @@ Run from `gpu-app/`:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m tests.smoke_ui
+.\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-These require a real GL context. The 23 renderer/settings tests verify identity/orientation, wrap direction,
+These require a real GL context. The 33 automated tests verify control-guide spaces
+and drag constraints, shader-cache reuse/eviction, identity/orientation, wrap direction,
 periodicity, crop bounds/orientation, inverse stack order, repeated types, empty
 stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
 interpolation, supersampling, viewport origin, source replacement, invalid sizes
@@ -219,6 +235,9 @@ output with DPI, edits every node's numeric/boolean/color/preset controls, verif
 output presets, original/last saved size, square preview in wide/tall windows, and
 checks GL errors. Its explicit
 screenshot readback is test-only. Do not silently skip GPU tests when GPU setup fails.
+The overlay smoke test performs actual Qt mouse drags for all supported handle
+types, verifies selected/whole-stack views, full-stack export with guides excluded,
+Escape cancellation, selection changes, resize/DPR mapping and transfer counts.
 
 Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.
 The legacy Maven build was not run (Java/Maven unavailable in this environment).
