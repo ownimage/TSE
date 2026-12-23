@@ -2,7 +2,8 @@
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from tse_gpu.app import Window, configure_opengl
 from tse_gpu.transforms import TRANSFORM_TYPES, PARAMETERS, Wrap, Crop, RuleOfThirds
@@ -76,7 +77,7 @@ def check():
         result = window.preview.export_image((8,4), 1)
         assert result.getpixel((0,0)) == (60,0,0,255)
 
-        controls.type_picker.setCurrentIndex(1)
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Crop.title))
         controls.add_button.click()
         for name, value in dict(left=.25, top=0, right=.75, bottom=1).items():
             field = controls.crop_fields[name]
@@ -98,7 +99,7 @@ def check():
 
         controls.list.setCurrentRow(0)
         assert controls.offset.value() == .25
-        controls.type_picker.setCurrentIndex(0)
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Wrap.title))
         controls.add_button.click()
         controls.offset.mode_button.click()
         controls.offset.slider.setValue(125)
@@ -128,7 +129,7 @@ def check():
         assert window.preview.export_image(source.size, 1).tobytes() == source.tobytes()
 
         # Add after emptying the stack; switching selection must preserve values.
-        controls.type_picker.setCurrentIndex(1)
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Crop.title))
         controls.add_button.click()
         controls.crop_fields['left'].setValue(.3)
         controls.add_button.click()
@@ -140,7 +141,7 @@ def check():
         assert controls.nodes == (Crop(), Crop())
         controls.list.setCurrentRow(1)
         controls.remove_button.click()
-        controls.type_picker.setCurrentIndex(0)
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Wrap.title))
         controls.add_button.click()
         controls.offset.setValue(.2)
         app.processEvents()
@@ -186,8 +187,8 @@ def check():
         while controls.nodes:
             controls.list.setCurrentRow(0)
             controls.remove_button.click()
-        for index,kind in enumerate(TRANSFORM_TYPES):
-            controls.type_picker.setCurrentIndex(index)
+        for kind in TRANSFORM_TYPES:
+            controls.type_picker.setCurrentIndex(controls.type_picker.findText(kind.title))
             controls.add_button.click()
             app.processEvents()
             builds = renderer.program_build_count
@@ -219,7 +220,7 @@ def check():
             controls.remove_button.click()
         # Invalid RuleOfThirds geometry restores the old control state and tells
         # the user which constraint failed, without replacing the working node.
-        controls.type_picker.setCurrentIndex(TRANSFORM_TYPES.index(RuleOfThirds))
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(RuleOfThirds.title))
         controls.add_button.click()
         controls.fields[RuleOfThirds]['px'].setValue(1)
         assert controls.nodes == (RuleOfThirds(),)
@@ -232,6 +233,76 @@ def check():
         assert renderer.upload_count == 1
         assert renderer.readback_count == 6
         assert renderer.ctx.error == 'GL_NO_ERROR'
+
+        names = [controls.type_picker.itemText(i) for i in range(controls.type_picker.count())]
+        assert names == sorted(names,key=str.casefold)
+        assert set(names) == {kind.title for kind in TRANSFORM_TYPES}
+        while controls.nodes:
+            controls.list.setCurrentRow(0)
+            controls.remove_button.click()
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Wrap.title))
+        controls.add_button.click()
+        controls.offset.setValue(.25)
+        controls.type_picker.setCurrentIndex(controls.type_picker.findText(Crop.title))
+        controls.add_button.click()
+        controls.crop_fields['left'].setValue(.25)
+        window.preview_tabs.setCurrentIndex(0)
+        window.show_guides.setChecked(True)
+        app.processEvents()
+        assert window.preview.overlay.items
+
+        def check_gl(label):
+            # OpenGL error queries require the widget's context to be current;
+            # export deliberately releases it before PNG encoding returns.
+            window.preview.makeCurrent()
+            try:
+                error = renderer.ctx.error
+                assert error == 'GL_NO_ERROR', (label,error)
+            finally:
+                window.preview.doneCurrent()
+
+        def click_use(row):
+            item = controls.list.item(row)
+            before = item.checkState()
+            rect = controls.list.visualItemRect(item)
+            QTest.mouseClick(controls.list.viewport(),Qt.LeftButton,
+                             pos=QPoint(rect.left()+8,rect.center().y()))
+            app.processEvents()
+            assert item.checkState() != before
+            check_gl(('toggle',row))
+
+        click_use(1)
+        assert controls.nodes[1] == Crop(left=.25,enabled=False)
+        assert '(off)' in controls.list.item(1).text()
+        assert not window.preview.overlay.items
+        assert '(off)' in window.comparison_label.text()
+        controls.crop_fields['left'].setValue(.3)
+        assert not controls.nodes[1].enabled
+        # Disabled Crop contributes no sampling; the remaining Wrap still runs.
+        assert window.preview.export_image(source.size,1).getpixel((0,0)) == (60,0,0,255)
+        controls.up_button.click()
+        assert controls.nodes == (Crop(left=.3,enabled=False),Wrap(.25))
+        assert controls.list.item(0).checkState() == Qt.Unchecked
+        controls.reset_button.click()
+        assert controls.nodes[0] == Crop(enabled=False)
+        controls.crop_fields['left'].setValue(.2)
+        click_use(0)
+        assert controls.nodes[0] == Crop(left=.2)
+        assert window.preview.overlay.items
+        click_use(0)
+        click_use(1)
+        assert all(not node.enabled for node in controls.nodes)
+        assert not window.preview.overlay.items
+        window.original_size_button.click()
+        window.samples.setValue(1)
+        with patch('tse_gpu.app.QFileDialog.getSaveFileName', return_value=(str(output/'bypassed.png'),'')):
+            window.save_image()
+        with Image.open(output/'bypassed.png') as saved:
+            assert saved.tobytes() == source.tobytes()
+        assert renderer.upload_count == 1
+        assert renderer.readback_count == 8
+        check_gl('saved disabled stack')
+        window.grab().save(str(output/'ui-use-transform.png'))
         print('Qt UI smoke passed:', window.preview.renderer.device)
     except BaseException as exc:
         errors.append(exc)

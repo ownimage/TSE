@@ -257,16 +257,18 @@ class Window(QMainWindow):
             local = selected and (row == 0 if side == 'before' else row == len(nodes)-1)
         elif selected:
             self.preview.display_transforms = nodes[:row] if side == 'before' else nodes[:row+1]
-            self.comparison_label.setText(f'{side.capitalize()} {row+1} · {node.title}')
+            self.comparison_label.setText(f'{side.capitalize()} {row+1} · {node.title}' + ('' if node.enabled else ' (off)'))
             local = True
         else:
             self.preview.display_transforms = ()
             self.comparison_label.setText('Source image · no transform selected')
             local = False
         ready = self.preview.renderer is not None and self.preview.renderer.texture is not None
-        enabled = self.show_guides.isChecked() and local and ready
+        enabled = self.show_guides.isChecked() and local and ready and node.enabled
         self.preview.overlay.set_scene(node,side,enabled,cancel)
-        if whole and selected and not local and self.show_guides.isChecked():
+        if selected and not node.enabled:
+            hint = 'This transform is off. Check its row to use it again.'
+        elif whole and selected and not local and self.show_guides.isChecked():
             hint = 'Choose Selected transform to edit its controls on the image.'
         elif enabled and any(item.draggable for item in guides(node,side)):
             hint = 'Drag colored lines or handles; Escape cancels a drag.'

@@ -5,6 +5,7 @@ import moderngl
 from PIL import Image
 from tse_gpu.renderer import Renderer
 from tse_gpu.transforms import Wrap, Crop
+from tse_gpu.transforms import TRANSFORM_TYPES, Border
 
 
 class RendererTests(unittest.TestCase):
@@ -222,6 +223,42 @@ class RendererTests(unittest.TestCase):
             self.assertEqual(self.renderer.upload_count,1)
             self.assertEqual(self.renderer.readback_count,0)
             self.assertEqual(self.ctx.error,'GL_NO_ERROR')
+        finally:
+            target.release()
+
+    def test_disabled_transforms_and_masks_are_identity_in_export(self):
+        image = Image.new('RGBA',(8,4))
+        image.putdata([(x*30,y*60,20,255) for y in range(4) for x in range(8)])
+        self.renderer.upload(image.size,image.tobytes())
+        disabled = tuple(kind(enabled=False) for kind in TRANSFORM_TYPES)
+        for samples in (1,4):
+            self.assertEqual(self.result(image.size,samples=samples,transforms=disabled).tobytes(),
+                             self.result(image.size,samples=samples,transforms=()).tobytes())
+        mixed = (Wrap(.25),Crop(left=.25,enabled=False),Border(left=.25,enabled=False))
+        self.assertEqual(self.result(image.size,transforms=mixed).tobytes(),
+                         self.result(image.size,transforms=(Wrap(.25),)).tobytes())
+        self.assertEqual(self.renderer.upload_count,1)
+
+    def test_use_toggle_in_preview_only_updates_one_uniform(self):
+        self.renderer.upload((4,1),bytes([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]))
+        target = self.ctx.simple_framebuffer((4,1),components=4)
+        try:
+            self.renderer.draw(target,(4,1),(Wrap(.25),))
+            transformed = target.read(components=4,alignment=1)  # Test-only readback.
+            writes,builds = self.renderer.uniform_writes,self.renderer.program_build_count
+            program,texture = self.renderer.program,self.renderer.texture
+            self.renderer.draw(target,(4,1),(Wrap(.25,enabled=False),))
+            identity = target.read(components=4,alignment=1)
+            self.assertNotEqual(identity,transformed)
+            self.assertEqual(identity[:4],bytes([255,0,0,255]))
+            self.renderer.draw(target,(4,1),(Wrap(.25),))
+            self.assertEqual(target.read(components=4,alignment=1),transformed)
+            self.assertEqual(self.renderer.uniform_writes-writes,2)
+            self.assertEqual(self.renderer.program_build_count,builds)
+            self.assertIs(self.renderer.program,program)
+            self.assertIs(self.renderer.texture,texture)
+            self.assertEqual(self.renderer.upload_count,1)
+            self.assertEqual(self.renderer.readback_count,0)
         finally:
             target.release()
 

@@ -1,9 +1,9 @@
 """Ordered transform controls. Editing state does not touch GL resources."""
 from dataclasses import replace
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QListWidget, QPushButton,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
     QVBoxLayout, QWidget)
 
 from .numeric_control import NumericControl
@@ -23,19 +23,21 @@ class TransformStack(QGroupBox):
         picker = QHBoxLayout()
         self.type_picker = QComboBox()
         self.type_picker.setAccessibleName('Transform to add')
-        for kind in TRANSFORM_TYPES:
-            self.type_picker.addItem(kind.title)
+        for kind in sorted(TRANSFORM_TYPES, key=lambda kind: kind.title.casefold()):
+            self.type_picker.addItem(kind.title, kind)
         self.add_button = QPushButton('Add')
         self.add_button.clicked.connect(self.add_transform)
         picker.addWidget(self.type_picker, 1)
         picker.addWidget(self.add_button)
         layout.addLayout(picker)
         layout.addWidget(QLabel('Source → top to bottom → output'))
+        layout.addWidget(QLabel('Check a row to use that transform.'))
         self.list = QListWidget()
         self.list.setAccessibleName('Transform stack')
         self.list.setFixedHeight(110)
         self.list.currentRowChanged.connect(self.select_transform)
         self.list.currentRowChanged.connect(self.selectionChanged)
+        self.list.itemChanged.connect(self.change_use)
         layout.addWidget(self.list)
         actions = QHBoxLayout()
         self.up_button = QPushButton('↑ Up')
@@ -108,11 +110,33 @@ class TransformStack(QGroupBox):
         self.list.blockSignals(True)
         self.list.clear()
         for index, node in enumerate(self.nodes):
-            self.list.addItem(f'{index + 1} · {node.title}')
+            self.list.addItem(QListWidgetItem())
+            self.update_row(index)
         self.list.setCurrentRow(selected)
         self.list.blockSignals(False)
         self.select_transform(selected)
         self.selectionChanged.emit(selected)
+
+    def update_row(self, row):
+        node = self.nodes[row]
+        with QSignalBlocker(self.list):
+            item = self.list.item(row)
+            item.setText(f'{row + 1} · {node.title}' + ('' if node.enabled else ' (off)'))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if node.enabled else Qt.Unchecked)
+            item.setToolTip('Use this transform. Uncheck to bypass it and keep its settings.')
+
+    def change_use(self, item):
+        row = self.list.row(item)
+        if not 0 <= row < len(self.nodes):
+            return
+        enabled = item.checkState() == Qt.Checked
+        if self.nodes[row].enabled == enabled:
+            return
+        node = replace(self.nodes[row], enabled=enabled)
+        self.nodes = self.nodes[:row] + (node,) + self.nodes[row+1:]
+        self.update_row(row)
+        self.changed.emit(self.nodes)
 
     def select_transform(self, row, clear_message=True):
         if clear_message:
@@ -165,7 +189,7 @@ class TransformStack(QGroupBox):
             page.setVisible(index == selected)
 
     def add_transform(self):
-        kind = TRANSFORM_TYPES[self.type_picker.currentIndex()]
+        kind = self.type_picker.currentData()
         self.nodes += (kind(),)
         self.refresh_list(len(self.nodes) - 1)
         self.changed.emit(self.nodes)
@@ -191,6 +215,7 @@ class TransformStack(QGroupBox):
     def replace_selected(self, node):
         row = self.list.currentRow()
         self.nodes = self.nodes[:row] + (node,) + self.nodes[row + 1:]
+        self.update_row(row)
         self.select_transform(row)
         self.changed.emit(self.nodes)
 
@@ -212,4 +237,5 @@ class TransformStack(QGroupBox):
     def reset_transform(self):
         row = self.list.currentRow()
         if 0 <= row < len(self.nodes):
-            self.replace_selected(type(self.nodes[row])())
+            node = self.nodes[row]
+            self.replace_selected(type(node)(enabled=node.enabled))

@@ -4,7 +4,7 @@ import math
 import unittest
 
 from tse_gpu.overlay_controls import guides, drag_changes, constrain_changes
-from tse_gpu.transforms import (Crop, Border, CircleMask, Wrap, Rotate, Polar,
+from tse_gpu.transforms import (TRANSFORM_TYPES, Crop, Border, CircleMask, Wrap, Rotate, Polar,
     SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds)
 
 
@@ -81,3 +81,10 @@ class OverlayControlTests(unittest.TestCase):
             for side in ('before','after'):
                 for item in guides(node,side):
                     self.assertTrue(all(math.isfinite(value) for point in item.points for value in point))
+
+    def test_disabled_nodes_have_no_active_guides_or_drag_edits(self):
+        for kind in TRANSFORM_TYPES:
+            node = kind(enabled=False)
+            for side in ('before','after'):
+                self.assertFalse(guides(node,side))
+                self.assertEqual(drag_changes(node,'unused',side,(.2,.3),(.4,.5)),{})

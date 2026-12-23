@@ -27,12 +27,16 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 ## Use
 
 1. Open an image (Ctrl+O). PNG, JPEG, TIFF, BMP and WebP are supported by Pillow.
-2. Choose a transform in the picker and click **Add**.
+2. Choose a transform in the alphabetical picker and click **Add**.
    New transforms go at the end of the stack. You can add any type repeatedly.
    Select a row to edit its controls, use **Up / Down** to reorder it, or **Remove**
    to delete it. Each row keeps its own settings when moved or selected again.
    Removing every row shows the original image. **Reset selected transform**
-   restores that row's defaults.
+   restores that row's parameter defaults.
+   Each stack row has a **Use** checkbox: uncheck it to bypass the transform,
+   keeping its position and settings. Off rows are marked **(off)** and can still
+   be edited or moved. Reset preserves the Use setting. Checking the row again
+   restores its effect in both preview and export.
    Each numeric parameter has a **Slider / Number** button to switch its editor. Values
    and limits are shared between both modes; sliders show a numeric readout.
 3. Select a row to edit its parameters. Color buttons open an RGBA picker;
@@ -55,6 +59,8 @@ transform's input and output. Before includes all earlier transforms; After
 includes the selected transform and all earlier ones. Select the last row to
 view the final result. **Compare → Whole stack** compares the original source
 with the complete stack instead.
+When the selected transform is off, its Before and After images are identical
+and its guides are hidden. The hint identifies the off state.
 
 **Show controls** displays guides for the selected transform in its local input
 or output space. Solid colored lines and circular handles can be dragged; dashed
@@ -89,6 +95,8 @@ visible tab, comparison scope or selected row. Both tabs use one GL widget/conte
 and the same source texture; there is no source upload or image readback on tab
 switches or drags. Up to eight shader/VAO combinations are cached by topology,
 so revisiting a warmed Before/After view reuses its program and uniform cache.
+The Use checkbox updates one boolean uniform; it bypasses both coordinate maps
+and mask/color evaluation without rebuilding the shader or uploading the source.
 
 ## Implemented transforms
 
@@ -172,12 +180,14 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-The 42 automated tests cover control-space geometry/drag constraints and execute
+The 45 automated tests cover control-space geometry/drag constraints and execute
 real GL shaders, including comparisons against test-only scalar translations of
 the executable Java formulas. They cover
 every node, non-default parameters, quarter-turn direction, skewed Rule of Thirds
 crops, both spline branches, alpha composition, inverse stack order, supersampling,
 repeated types, empty stacks, singular controls and resource/uniform counts.
+They also check bypassing every node type, including masks, preview/export
+agreement and single-uniform Use toggles without shader rebuilds or uploads.
 The independent CPU reference is never imported by application code.
 Nine screen-space orientation tests use independently specified top/bottom
 ramps, clockwise corner colors, polar cardinal positions, asymmetric crop/border
@@ -195,6 +205,9 @@ selection changes, shader reuse, transfer counts and guide-free full-stack expor
 It checks upward-increasing height drags and a near-top stretch cutoff explicitly.
 Its explicit framebuffer captures are test-only. No Java runtime/Maven build was
 used for these checks.
+The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbox
+clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
+all-bypassed PNG export matching the source.
 
 ## Current scope
 

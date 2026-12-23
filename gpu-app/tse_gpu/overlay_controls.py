@@ -22,6 +22,8 @@ class Guide:
 
 def guides(node, side):
     """Return top-left image positions, including for Y-up height parameters."""
+    if node is None or not node.enabled:
+        return ()
     items = _native_guides(node,side)
     if type(node) in Y_UP_TRANSFORMS:
         return tuple(replace(item,points=tuple((x,1-y) for x,y in item.points)) for item in items)
@@ -141,6 +143,8 @@ def _native_guides(node, side):
 
 def drag_changes(node, key, side, start, position):
     """Translate top-left image mouse coordinates into parameter values."""
+    if not node.enabled:
+        return {}
     if type(node) in Y_UP_TRANSFORMS:
         start = start[0],1-start[1]
         position = position[0],1-position[1]

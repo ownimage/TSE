@@ -112,13 +112,13 @@ CODE = {
 
 def uniforms(node):
     if isinstance(node, (Crop, Border)):
-        values = dict(bounds=(node.left, node.top, node.right, node.bottom))
+        values = dict(enabled=node.enabled, bounds=(node.left, node.top, node.right, node.bottom))
         if isinstance(node, Border):
             values['color'] = node.color
         return values
     if isinstance(node, RuleOfThirds):
         (a,b,c,d), (p,q,r,s) = node.geometry
-        return dict(gradient=node.gradient, ab=a+b, dc=d+c, pq=p+q, sr=s+r)
+        return dict(enabled=node.enabled, gradient=node.gradient, ab=a+b, dc=d+c, pq=p+q, sr=s+r)
     values = {field.name: getattr(node, field.name) for field in fields(node)}
     if isinstance(node, Wrap):
         values['offset'] %= 1.
@@ -142,4 +142,4 @@ def shader_node(index, node):
         code = 'uv.y = 1.0-uv.y;\n' + code + '\nuv.y = 1.0-uv.y;'
     # Every node has a private scope; only uv and the premultiplied accumulator
     # cross node boundaries. Opaque samples terminate before reaching the source.
-    return declarations, '{\n' + code + '\n}\nif (acc.a >= 1.0) return acc;'
+    return declarations, f'if ({prefix}enabled) {{\n' + code + '\n}\nif (acc.a >= 1.0) return acc;'

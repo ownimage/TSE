@@ -92,6 +92,8 @@ def quantize(x):
 
 
 def mapping(n, point):
+    if not n.enabled:
+        return point,None
     # Independently reproduce PictureType/GrafittiImp's Y-up boundary, rather
     # than importing the application's transform-orientation registry.
     y_up = isinstance(n,(Rotate,Polar,SquarePolar,SoftSquarePolar,LayerCake,

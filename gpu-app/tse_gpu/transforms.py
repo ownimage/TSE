@@ -5,7 +5,7 @@ Image coordinates use the application's top-left unit square. Legacy transforms
 with Y-up formulas retain height parameters (0 bottom, 1 top); adapters convert
 their input/output coordinates without reflecting the source or final image.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 import math
 from typing import ClassVar
@@ -13,7 +13,12 @@ from typing import ClassVar
 
 @dataclass(frozen=True)
 class Parameters:
+    # Keyword-only preserves the existing positional parameter constructors.
+    enabled: bool = field(default=True, kw_only=True)
+
     def __post_init__(self):
+        if type(self.enabled) is not bool:
+            raise ValueError('Use transform must be a boolean.')
         for name, spec in PARAMETERS[type(self)].items():
             value = getattr(self, name)
             if spec.kind == 'number':
@@ -35,6 +40,8 @@ class Wrap(Parameters):
     offset: float = 0.0
 
     def __post_init__(self):
+        if type(self.enabled) is not bool:
+            raise ValueError('Use transform must be a boolean.')
         if not math.isfinite(self.offset):
             raise ValueError('Offset must be finite.')
 

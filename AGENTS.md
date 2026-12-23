@@ -153,8 +153,13 @@ Before/After tabs share this GL widget/context and source texture. Default scope
 compares the selected node's input/output stack prefixes; Whole stack compares
 the source/final result. Export always evaluates the complete stack without UI
 guides, regardless of the displayed tab/scope/selection.
-`transform_controls.py`: type picker, add, select, move up/down, remove and reset;
-each node retains independent values, repeated types and empty stacks are supported.
+`transform_controls.py`: alphabetical type picker, add, select, move up/down,
+remove and reset; picker items store the transform type as data, so display order
+is independent of the registry/editor order. Each stack row has a Use checkbox
+and an (off) suffix when bypassed. Settings and Use state survive moves; resetting
+parameter values preserves Use. Off nodes remain editable, with their guides
+hidden and Before/After rendering identically for that selected node.
+Each node retains independent values; repeated types and empty stacks are supported.
 `numeric_control.py`: per-parameter Slider/Number switch with synchronized values,
 slider readouts and shared bounds. Editor switching changes only UI presentation.
 `overlay_controls.py`: small vector guide geometry and parameter drag mapping,
@@ -169,6 +174,10 @@ coordinates match that view (first node Before / last node After).
 `transforms.py`: immutable state and parameter descriptions for Wrap, Crop,
 Border, CircleMask, Rotate, Polar, SquarePolar, SoftSquarePolar, LayerCake,
 QuadSpace, VariableStretch3 and RuleOfThirds, independent of Qt/GL resources.
+The base `Parameters.enabled` flag is keyword-only to preserve positional
+constructors. It is a per-node boolean uniform guarding the whole shader block,
+including mask colors and coordinate conversion. Toggling Use writes one uniform
+without shader rebuilds or source transfers; preview and export use the same flag.
 `color_control.py`: RGBA picker. `output_settings.py`: all twelve legacy output
 presets, physical dimensions converted using DPI, alongside custom pixel sizes,
 original size, last saved size and PNG DPI metadata in the output panel.
@@ -236,7 +245,7 @@ Run from `gpu-app/`:
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-These require a real GL context. The 42 automated tests verify control-guide spaces
+These require a real GL context. The 45 automated tests verify control-guide spaces
 and drag constraints, shader-cache reuse/eviction, identity/orientation, wrap direction,
 periodicity, crop bounds/orientation, inverse stack order, repeated types, empty
 stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
@@ -245,6 +254,11 @@ and transfer/uniform/shader-build counts. Test-only scalar translations of the
 Java formulas validate every transform, non-default parameters, alpha/mask order,
 rotation presets, skewed RuleOfThirds geometry and its spline branches. The
 application never imports these CPU references. Output presets are also checked.
+Bypass tests cover all types, including masks, single-uniform toggles, resource
+reuse and preview/export behavior. UI smoke tests actual checkboxes, alphabetical
+picker/type mapping, off-state editing/moving/reset/re-enable, hidden guides, and
+an all-bypassed PNG matching the source. Query GL errors with the Qt context
+current; export releases that context before returning to PNG encoding.
 `test_orientation.py` adds nine independent screen-space fixtures (vertical
 ramps, clockwise corner colors, polar cardinal/radius positions, asymmetric
 Crop/Border bounds, RuleOfThirds anchors and upward-increasing guides/drags).

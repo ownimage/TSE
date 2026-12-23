@@ -29,7 +29,8 @@ def settle():
 
 
 def add(kind):
-    window.transform_stack.type_picker.setCurrentIndex(TRANSFORM_TYPES.index(kind))
+    picker = window.transform_stack.type_picker
+    picker.setCurrentIndex(picker.findText(kind.title))
     window.transform_stack.add_button.click()
     settle()
 
