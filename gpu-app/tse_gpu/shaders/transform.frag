@@ -1,11 +1,16 @@
 #version 330
 uniform sampler2D source_image;
-uniform float wrap_offset;
+// TRANSFORM_UNIFORMS
 uniform vec2 output_size;
 uniform vec2 viewport_origin;
 uniform int samples_per_axis;
 uniform bool show_checker;
 out vec4 color;
+
+vec2 compose_coordinates(vec2 uv) {
+    // TRANSFORM_STEPS
+    return uv;
+}
 
 // Texture row zero is the TOP source row; public coordinates are top-left (0,0).
 vec4 fetch_premultiplied(ivec2 p) {
@@ -30,9 +35,7 @@ void main() {
             vec2 sub = (vec2(x,y) + 0.5) / float(samples_per_axis);
             vec2 uv = (pixel + sub) / output_size;
             uv.y = 1.0 - uv.y;
-            // RotateTransform.linearRotate: source x = mod1(output x + offset).
-            uv.x = fract(uv.x + wrap_offset);
-            sum += sample_source(uv);
+            sum += sample_source(compose_coordinates(uv));
         }
     }
     sum /= float(samples_per_axis * samples_per_axis);

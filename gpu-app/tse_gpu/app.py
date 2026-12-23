@@ -7,10 +7,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QSurfaceFormat, QAction
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
-    QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton, QSlider,
-    QDoubleSpinBox, QSpinBox, QFileDialog, QMessageBox, QScrollArea)
+    QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton,
+    QSpinBox, QFileDialog, QMessageBox, QScrollArea)
 
 from .renderer import Renderer
+from .transform_controls import TransformStack
 
 
 def configure_opengl():
@@ -29,7 +30,7 @@ class Preview(QOpenGLWidget):
     def __init__(self):
         super().__init__()
         self.renderer = None
-        self.offset = 0.0
+        self.transforms = ()
         self.image_size = (1, 1)
         self.setMinimumSize(320, 240)
 
@@ -78,7 +79,7 @@ class Preview(QOpenGLWidget):
             width, height = round(self.width()*dpr), round(self.height()*dpr)
             scale = min(width/self.image_size[0], height/self.image_size[1])
             w, h = (max(1, round(n*scale)) for n in self.image_size)
-            self.renderer.draw(target, (w, h), self.offset, checker=True,
+            self.renderer.draw(target, (w, h), self.transforms, checker=True,
                 viewport=((width-w)//2, (height-h)//2, w, h))
         # Borrowed Qt FBO wrappers must not be released (Qt owns the GL resource).
 
@@ -87,7 +88,7 @@ class Preview(QOpenGLWidget):
             raise RuntimeError('GPU unavailable.')
         self.makeCurrent()
         try:
-            rgba = self.renderer.export_rgba(size, self.offset, samples)
+            rgba = self.renderer.export_rgba(size, self.transforms, samples)
             return Image.frombytes('RGBA', size, rgba, 'raw', 'RGBA', 0, -1)
         finally:
             self.renderer.ctx.detect_framebuffer(self.defaultFramebufferObject()).use()
@@ -106,7 +107,7 @@ class Window(QMainWindow):
         self.source = None
 
         panel = QWidget()
-        panel.setFixedWidth(290)
+        panel.setFixedWidth(310)
         stack = QVBoxLayout(panel)
         title = QLabel('THROUGH STRANGE EYES\nGPU image studio')
         title.setStyleSheet('font-size: 18px; font-weight: bold; padding: 10px 0')
@@ -121,24 +122,10 @@ class Window(QMainWindow):
         source_layout.addWidget(open_button)
         stack.addWidget(source)
 
-        transform = QGroupBox('2 · Rotate — horizontal wrap')
-        controls = QVBoxLayout(transform)
-        self.slider = QSlider(Qt.Horizontal)
-        self.slider.setRange(0, 1000)
-        self.offset = QDoubleSpinBox()
-        self.offset.setRange(0, 1)
-        self.offset.setDecimals(3)
-        self.offset.setSingleStep(.01)
-        self.offset.setSuffix(' turns')
-        self.slider.valueChanged.connect(lambda value: self.offset.setValue(value/1000))
-        self.offset.valueChanged.connect(self.change_offset)
-        controls.addWidget(QLabel('Horizontal offset (unit square)'))
-        controls.addWidget(self.slider)
-        controls.addWidget(self.offset)
-        reset = QPushButton('Reset transform')
-        reset.clicked.connect(lambda: self.offset.setValue(0))
-        controls.addWidget(reset)
-        stack.addWidget(transform)
+        self.transform_stack = TransformStack()
+        self.transform_stack.changed.connect(self.change_transforms)
+        self.preview.transforms = self.transform_stack.nodes
+        stack.addWidget(self.transform_stack)
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
@@ -171,7 +158,7 @@ class Window(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidget(panel)
         scroll.setWidgetResizable(True)
-        scroll.setFixedWidth(312)
+        scroll.setFixedWidth(332)
         root = QWidget()
         layout = QHBoxLayout(root)
         layout.addWidget(scroll)
@@ -187,11 +174,8 @@ class Window(QMainWindow):
         self.save_button.setEnabled(False)
         self.statusBar().showMessage(f'GPU initialization failed: {message}')
 
-    def change_offset(self, value):
-        self.slider.blockSignals(True)
-        self.slider.setValue(round(value*1000))
-        self.slider.blockSignals(False)
-        self.preview.offset = value
+    def change_transforms(self, nodes):
+        self.preview.transforms = nodes
         self.preview.update()  # Qt coalesces repeated events; no image upload/readback.
 
     def update_sample_label(self):

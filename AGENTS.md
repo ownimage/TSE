@@ -134,30 +134,38 @@ References checked during the initial rewrite:
     alternatives, silent CPU transform fallbacks or speculative backend factories.
     Add abstractions only when an implemented second feature needs them.
 
-Suggested next milestones: add a second coordinate transform and ordered node
-controls with semantic tests; implement cache ownership/invalidation at the first
+Suggested next milestones: implement cache ownership/invalidation at the first
 real neighborhood stage; implement GPU raster Canny; then GPU chains/curves and
 style rendering. Add document persistence once the new transform model is stable.
 
-## Implemented first slice and verification
+## Implemented GPU features and verification
 
-`gpu-app/tse_gpu/app.py`: PySide6 window, stacked source/transform/output panels,
-open image, wrap offset slider/spinbox/reset, aspect-preserving GPU preview,
-output width/height, supersampling and PNG save.
+`gpu-app/tse_gpu/app.py`: PySide6 window, source/transform/output panels, open image,
+aspect-preserving GPU preview, output width/height, supersampling and PNG save.
+`transform_controls.py`: type picker, add, select, move up/down, remove and reset;
+each node retains independent values, repeated types and empty stacks are supported.
+`transforms.py`: immutable Wrap/Crop control state, independent of Qt/GL resources.
 
 `gpu-app/tse_gpu/renderer.py` and `shaders/`: one persistent source texture,
 one shader/VAO shared by preview and export, cached uniform values, GPU bilinear
-sampling and supersampling. The implemented transform is exactly the horizontal
+sampling and supersampling. Horizontal wrap is exactly the horizontal
 wrap branch of legacy `RotateTransform.linearRotate`: `x = mod1(x + offset)`.
-Point rotation, transform stacking, Canny and other legacy features are not yet
-implemented. Do not describe this first slice as a complete port.
+Crop implements the legacy affine rectangle formula. Its UI uses top-left
+coordinates: top is the lower y bound (called bottom in the Java formula).
+Defaults select 0.1–0.9 on both axes; bounds cannot cross. Stacks are listed from
+source to output and sampled in reverse. Coordinates compose per subsample before
+source sampling; no intermediate rasterization occurs. Shaders rebuild only when
+the sequence of node types changes, with parameter values kept in uniforms.
+Point rotation, Canny and other legacy features are not yet implemented.
+Do not describe this as a complete port.
 
 Export allocates an output-sized FBO and reads it once; it does not upload the
 source again. No intermediate oversampled image is allocated. Preview makes no
 application-level image readback. The renderer exposes upload/readback/uniform
-write counts for regression checks. They count application operations, not
-driver-internal transfers. A control edit at stable viewport size writes one
-float uniform. Preview/export switching also updates sampling/output uniforms.
+write counts plus shader-build counts for regression checks. They count application
+operations, not driver-internal transfers. A control edit at stable viewport size writes one
+float uniform for wrap or one four-float bounds uniform for crop. Preview/export
+switching also updates sampling/output uniforms.
 
 Run instructions and limits are in `gpu-app/README.md`. Dependencies are pinned
 in `gpu-app/requirements.txt`; keep `.venv`, caches and test output untracked.
@@ -169,11 +177,13 @@ Run from `gpu-app/`:
 ```
 
 These require a real GL context. Tests verify identity/orientation, wrap direction,
-periodicity, PNG byte roundtrip, alpha interpolation, supersampling, viewport
-origin, source replacement, invalid sizes and transfer counts. The UI smoke test
-uses the actual Qt GL context, opens a generated file, changes a control, renders
-and saves output, resizes, and checks GL errors. Its explicit screenshot readback
-is test-only. Do not silently skip GPU tests when GPU setup fails.
+periodicity, crop bounds/orientation, inverse stack order, repeated types, empty
+stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
+interpolation, supersampling, viewport origin, source replacement, invalid sizes
+and transfer/uniform/shader-build counts. The UI smoke test uses the actual Qt GL
+context, exercises add/move/remove/reset, selection and independent values, bounds,
+empty stacks, renders and saves output, resizes, and checks GL errors. Its explicit
+screenshot readback is test-only. Do not silently skip GPU tests when GPU setup fails.
 
 Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.
 The legacy Maven build was not run (Java/Maven unavailable in this environment).
