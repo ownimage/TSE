@@ -1,0 +1,179 @@
+# Through Strange Eyes / Perception
+
+## Project and existing implementation
+
+This is Keith Hart's image transformation application. Images and transforms use
+unit-square coordinates: x and y range from 0 to 1. A sequence of controls on the
+left changes the function used to sample the source image. Output resolution and
+oversampling are independent of source resolution.
+
+The original application is a Java 11 Maven reactor:
+
+- `framework/`: controls, JavaFX views, persistence, job queues, image/color and
+  math utilities. It is a custom application framework, not the new renderer.
+- `perception/`: the image application. Entry point:
+  `com.ownimage.perception.view.javafx.app.FXPerception`.
+- `imageOrganizer/`: a separate image-organizing application.
+- `src-imageOrganizer/` and `test-JavaFX-src/`: older sources/prototypes outside
+  the main Maven module source layout. Do not copy these into the new application.
+- `gpu-app/`: the clean Python/Qt/OpenGL replacement described below. It has no
+  runtime dependency on the Java modules.
+
+Important reference files under `perception/src/main/java/com/ownimage/perception/`:
+
+- `transformSequence/TransformSequence.java`: available transforms, ordering,
+  duplication and persistence; starts with `ImageLoadTransform`.
+- `transform/BaseTransform.java`, `transform/ITransform.java`: controls,
+  previews, per-sample transformation contract.
+- `render/RenderService.java`: processes the last transform first, then follows
+  previous transforms back to image loading. This is inverse sampling; blindly
+  applying texture filters in the UI's list order would change its semantics.
+- `render/BaseBatchEngine.java`: centered N-by-N subpixel sample positions.
+- `render/JTPBatchEngine.java`, `render/JTPTransformAction.java` and
+  `BaseTransform.transform(batch)`: CPU execution, including parallel streams.
+- `render/OpenCLBatchEngine.java`: an empty subclass, not a completed GPU backend.
+- `transform/cannyEdge/CannyEdgeDetectorOpenCL.java` and
+  `CannyEdgeDetectorOpenCLKernel.java`: Aparapi nonmaximum-suppression pass;
+  convolution/gradients, recursive hysteresis and other operations remain on the
+  CPU, arrays return to Java, and the kernel is disposed. The factory chooses
+  CPU/OpenCL implementations using properties. Do not infer GPU execution from
+  class names or from requesting an Aparapi device.
+- `transform/CannyEdgeTransform.java`, `pixelMap/`, `pixelMap/services/`: Canny
+  also means editable chains, straight/curved segment approximation and styled
+  line rendering, not merely a raster edge mask. Preserve this distinction in
+  migration planning and validation.
+
+Registered transforms: Border, CannyEdge, CircleMask, Crop, LayerCake, Output,
+Polar, RuleOfThirds, Rotate, QuadSpace, SoftSquarePolar, SquarePolar,
+VariableStretch3, Woodcut; ImageLoad is the source.
+
+The old tree contains unfinished experiments and abandoned paths. Use executable
+formulas and saved examples as behavior references. Do not port its render-engine
+selection, placeholder classes, custom control framework, or obsolete prototypes.
+Leave the Java application intact until replacement features have been validated.
+
+## Language and rendering recommendation
+
+Use **Python + PySide6 + ModernGL + GLSL** for the replacement. Python handles UI,
+file decoding/encoding, document state and GPU dispatch. Shaders perform image
+sampling, coordinate transformations, color/mask operations and supersampling.
+Python's speed is not the limiting factor when it never iterates image pixels.
+Qt's `QOpenGLWidget` lets preview rendering stay in the same graphics API/context
+as processing, avoiding full-image readback for every control event.
+
+Java remains technically viable: LWJGL supplies OpenGL/OpenCL bindings. It would
+still require the same GLSL rewrite and explicit resource ownership, plus a
+decision about embedding GL in the UI. There is little rendering code to preserve
+in the incomplete legacy OpenCL engine. Qt offers the more direct clean start for
+this control-heavy application. GPU architecture, rather than language choice,
+provides the performance improvement. Do not introduce CUDA-only dependencies.
+
+First slice requires desktop OpenGL 3.3 and uses fragment shaders. Future Canny
+chain/segment work should use OpenGL 4.3 compute shaders and SSBOs in the same
+context; check capabilities explicitly when implementing those features. Current
+3.3 support does not promise that those future features will run on a 3.3 device.
+Target Windows/Linux for the full compute pipeline; native macOS OpenGL stops
+short of 4.3 and would need a separately designed backend. Do not add a dormant
+backend or pretend a CPU fallback satisfies the GPU requirement.
+
+References checked during the initial rewrite:
+
+- https://doc.qt.io/qtforpython-6/PySide6/QtOpenGLWidgets/QOpenGLWidget.html
+- https://doc.qt.io/qtforpython-6/PySide6/QtGui/QOpenGLContext.html
+- https://www.lwjgl.org/
+
+## GPU architecture and migration rules
+
+1. Decode an opened image once and upload one RGBA texture. Keep it alive until
+   replacement/close. CPU file I/O, EXIF orientation and byte layout conversion
+   are allowed; CPU application of image transforms is not.
+2. Keep control state separate from resource state. Updating a scalar should
+   write that uniform (or a small dirty buffer range), not recreate a shader,
+   upload an image, rebuild every node, or copy a Canny map. Qt can coalesce
+   continuous control events into the next paint.
+3. Preserve inverse-sampling semantics. Compose adjacent coordinate transforms
+   into a shader function; evaluate the function for every output subsample.
+   Do not rasterize each coordinate transform into a source-sized texture: that
+   introduces repeated filtering and loses resolution independence. Shader
+   structure changes only when topology/type changes; values remain parameters.
+   Validate masks, alpha composition, early termination and out-of-bounds colors
+   against the Java implementation before generalizing composition.
+4. Use explicit raster/geometry barriers for neighborhood operations. Cache Canny
+   intermediates (blur, gradient, suppressed magnitude, connectivity, geometry)
+   as GPU textures/buffers. Cache keys must include input content, required
+   upstream state, working resolution, and parameters that affect that stage.
+   A downstream rotate/style change must leave unrelated edge buffers intact;
+   a genuine upstream change must invalidate dependent stages. Threshold changes
+   should reuse blur/gradients; line color changes should reuse all geometry.
+5. Port Canny blur, gradient, nonmaximum suppression and hysteresis to GPU passes.
+   Hysteresis requires connectivity to convergence, not one local threshold pass.
+   Plan GPU connected-component/chain extraction, reductions/compaction and
+   straight/curve approximation separately. These are substantial algorithms,
+   not solved by uploading Java object graphs. Retain GPU segment buffers for
+   styled rendering; update only edited ranges. A compact completion/status
+   readback is acceptable if needed; full edge-map readback each frame is not.
+6. Split transforms by behavior after reading their actual formulas: coordinate
+   maps (e.g. Rotate/Crop/Polar variants), color/mask evaluators (e.g. Border/
+   CircleMask), neighborhood or geometry stages (Canny and any dependencies in
+   Woodcut), and output settings. RuleOfThirds/LayerCake/QuadSpace/stretch behavior
+   must be validated rather than guessed from names. No placeholder nodes in UI.
+7. Preview draws directly into Qt's current framebuffer; never bind framebuffer
+   zero as a substitute. Respect its current dimensions/device pixel ratio and
+   recreate no source resources on a window resize. Own and release resources in
+   their GL context. Avoid routine `finish()` or synchronous readback in preview.
+8. Export evaluates N-by-N centered samples per final pixel and averages on GPU.
+   N=4 means 16 samples, not a 4x larger saved image. Read back only the final
+   output for encoding. For future large exports, implement tiled rendering with
+   global sample coordinates and neighborhood halos, then asynchronous readback.
+9. Be explicit about coordinate origin, sample centers, wrapping, interpolation,
+   alpha and color space. Current contract: top-left origin, bilinear interpolation,
+   horizontal repeat, vertical clamp, premultiplied-alpha interpolation/averaging,
+   straight-alpha PNG output. Current RGB arithmetic is in encoded image values;
+   ICC conversion, linear-light filtering and HDR are future work.
+10. Keep one real execution path. No skeleton GPU engines, commented-out legacy
+    alternatives, silent CPU transform fallbacks or speculative backend factories.
+    Add abstractions only when an implemented second feature needs them.
+
+Suggested next milestones: add a second coordinate transform and ordered node
+controls with semantic tests; implement cache ownership/invalidation at the first
+real neighborhood stage; implement GPU raster Canny; then GPU chains/curves and
+style rendering. Add document persistence once the new transform model is stable.
+
+## Implemented first slice and verification
+
+`gpu-app/tse_gpu/app.py`: PySide6 window, stacked source/transform/output panels,
+open image, wrap offset slider/spinbox/reset, aspect-preserving GPU preview,
+output width/height, supersampling and PNG save.
+
+`gpu-app/tse_gpu/renderer.py` and `shaders/`: one persistent source texture,
+one shader/VAO shared by preview and export, cached uniform values, GPU bilinear
+sampling and supersampling. The implemented transform is exactly the horizontal
+wrap branch of legacy `RotateTransform.linearRotate`: `x = mod1(x + offset)`.
+Point rotation, transform stacking, Canny and other legacy features are not yet
+implemented. Do not describe this first slice as a complete port.
+
+Export allocates an output-sized FBO and reads it once; it does not upload the
+source again. No intermediate oversampled image is allocated. Preview makes no
+application-level image readback. The renderer exposes upload/readback/uniform
+write counts for regression checks. They count application operations, not
+driver-internal transfers. A control edit at stable viewport size writes one
+float uniform. Preview/export switching also updates sampling/output uniforms.
+
+Run instructions and limits are in `gpu-app/README.md`. Dependencies are pinned
+in `gpu-app/requirements.txt`; keep `.venv`, caches and test output untracked.
+Run from `gpu-app/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m tests.smoke_ui
+```
+
+These require a real GL context. Tests verify identity/orientation, wrap direction,
+periodicity, PNG byte roundtrip, alpha interpolation, supersampling, viewport
+origin, source replacement, invalid sizes and transfer counts. The UI smoke test
+uses the actual Qt GL context, opens a generated file, changes a control, renders
+and saves output, resizes, and checks GL errors. Its explicit screenshot readback
+is test-only. Do not silently skip GPU tests when GPU setup fails.
+
+Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.
+The legacy Maven build was not run (Java/Maven unavailable in this environment).
