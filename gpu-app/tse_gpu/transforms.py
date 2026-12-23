@@ -4,12 +4,31 @@ Stacks run from source to output; inverse sampling visits them in reverse.
 All coordinates use the application's top-left unit square.
 """
 from dataclasses import dataclass
+from functools import cached_property
 import math
 from typing import ClassVar
 
 
 @dataclass(frozen=True)
-class Wrap:
+class Parameters:
+    def __post_init__(self):
+        for name, spec in PARAMETERS[type(self)].items():
+            value = getattr(self, name)
+            if spec.kind == 'number':
+                if not math.isfinite(value) or not spec.minimum <= value <= spec.maximum:
+                    raise ValueError(f'{spec.label} must be between {spec.minimum} and {spec.maximum}.')
+            elif spec.kind == 'color':
+                if len(value) != 4 or not all(math.isfinite(v) and 0 <= v <= 1 for v in value):
+                    raise ValueError('Colors must contain four RGBA values between 0 and 1.')
+                object.__setattr__(self, name, tuple(float(v) for v in value))
+            elif spec.kind == 'choice' and (type(value) is not int or value not in range(len(spec.choices))):
+                raise ValueError(f'Invalid {spec.label}.')
+            elif spec.kind == 'bool' and type(value) is not bool:
+                raise ValueError(f'{spec.label} must be a boolean.')
+
+
+@dataclass(frozen=True)
+class Wrap(Parameters):
     title: ClassVar[str] = 'Horizontal wrap'
     offset: float = 0.0
 
@@ -19,7 +38,7 @@ class Wrap:
 
 
 @dataclass(frozen=True)
-class Crop:
+class Crop(Parameters):
     title: ClassVar[str] = 'Crop'
     left: float = 0.1
     top: float = 0.1
@@ -27,9 +46,183 @@ class Crop:
     bottom: float = 0.9
 
     def __post_init__(self):
+        super().__post_init__()
         if not (0 <= self.left < self.right <= 1 and
                 0 <= self.top < self.bottom <= 1):
             raise ValueError('Crop requires 0 ≤ left < right ≤ 1 and 0 ≤ top < bottom ≤ 1.')
 
 
-TRANSFORM_TYPES = (Wrap, Crop)
+@dataclass(frozen=True)
+class Border(Parameters):
+    title: ClassVar[str] = 'Border'
+    left: float = 0.0
+    top: float = 0.0
+    right: float = 1.0
+    bottom: float = 1.0
+    color: tuple = (1., 1., 1., 1.)
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.left >= self.right or self.top >= self.bottom:
+            raise ValueError('Border interior must have positive width and height.')
+
+
+@dataclass(frozen=True)
+class CircleMask(Parameters):
+    title: ClassVar[str] = 'Circle Mask'
+    diameter: float = .3
+    blend: float = .45
+    color: tuple = (1., 1., 1., 1.)
+
+
+@dataclass(frozen=True)
+class Rotate(Parameters):
+    title: ClassVar[str] = 'Rotate'
+    turns: float = .3
+    point: bool = True
+    extend: bool = False
+    preset: int = 0
+    color: tuple = (1., 1., 1., 1.)
+
+
+@dataclass(frozen=True)
+class Polar(Parameters):
+    title: ClassVar[str] = 'Polar'
+    rotate: float = .5
+    color: tuple = (1., 1., 1., 1.)
+
+
+@dataclass(frozen=True)
+class SquarePolar(Parameters):
+    title: ClassVar[str] = 'Square Polar'
+    rotate: float = 180.
+    color: tuple = (1., 1., 1., 1.)
+
+
+@dataclass(frozen=True)
+class SoftSquarePolar(Parameters):
+    title: ClassVar[str] = 'Soft Square Polar'
+    rotate: float = .5
+    power: float = 1.
+
+
+@dataclass(frozen=True)
+class LayerCake(Parameters):
+    title: ClassVar[str] = 'Layer Cake'
+    cutoff: float = .5
+    mirror: bool = True
+    half_turn: bool = True
+    half_width: bool = True
+
+
+@dataclass(frozen=True)
+class QuadSpace(Parameters):
+    title: ClassVar[str] = 'Quad Space'
+    one: float = .125
+    two: float = .375
+    three: float = .625
+    four: float = .875
+
+
+@dataclass(frozen=True)
+class VariableStretch3(Parameters):
+    title: ClassVar[str] = 'Variable Stretch'
+    cutoff: float = .8
+    highest: float = .6
+    high: float = .5
+    low: float = .4
+    lowest: float = .2
+    restrict_width: bool = True
+    center: float = .5
+    width: float = .25
+    blend: float = .125
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not self.lowest < self.highest or not self.low < self.high:
+            raise ValueError('Stretch requires lowest < highest and low < high.')
+
+
+@dataclass(frozen=True)
+class RuleOfThirds(Parameters):
+    title: ClassVar[str] = 'Rule of Thirds'
+    gradient: float = .5
+    px: float = .3
+    py: float = .3
+    qx: float = .7
+    qy: float = .3
+    rx: float = .7
+    ry: float = .7
+    sx: float = .3
+    sy: float = .7
+    # Java names retained for the formulas. Labels explicitly identify y=0/1.
+    tl: float = .8
+    tr: float = .8
+    bl: float = .2
+    br: float = .2
+    lt: float = .2
+    lb: float = .2
+    rt: float = .8
+    rb: float = .8
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.geometry  # Validate the small control geometry, never image pixels.
+
+    @cached_property
+    def geometry(self):
+        from .control_geometry import rule_geometry
+        return rule_geometry(self)
+
+
+@dataclass(frozen=True)
+class Parameter:
+    label: str
+    minimum: float = 0.
+    maximum: float = 1.
+    kind: str = 'number'
+    choices: tuple = ()
+
+
+def number(label, minimum=0., maximum=1.):
+    return Parameter(label, minimum, maximum)
+
+
+def boolean(label):
+    return Parameter(label, kind='bool')
+
+
+def color(label='Color'):
+    return Parameter(label, kind='color')
+
+
+PARAMETERS = {
+    Wrap: dict(offset=number('Horizontal offset')),
+    Crop: {name: number(name.capitalize()) for name in ('left', 'top', 'right', 'bottom')},
+    Border: dict(left=number('Left', 0, .5), top=number('Top', 0, .5),
+                 right=number('Right', .5, 1), bottom=number('Bottom', .5, 1), color=color()),
+    CircleMask: dict(diameter=number('Diameter'), blend=number('Blend'), color=color()),
+    Rotate: dict(turns=number('Rotation (turns)'), point=boolean('Point rotation'),
+                 extend=boolean('Extend'), preset=Parameter('Rotation preset', kind='choice',
+                 choices=('Free', 'None', 'Clockwise 90°', 'Counterclockwise 90°', '180°')),
+                 color=color('Out of bounds')),
+    Polar: dict(rotate=number('Rotation (turns)'), color=color('Outside circle')),
+    SquarePolar: dict(rotate=number('Rotation (degrees)', 0, 359), color=color('Out of bounds')),
+    SoftSquarePolar: dict(rotate=number('Rotation (turns)'), power=number('Power', 1, 3)),
+    LayerCake: dict(cutoff=number('Cutoff', 1/6, 1/1.2), mirror=boolean('Mirror second layer'),
+                    half_turn=boolean('180° second layer'), half_width=boolean('Half width')),
+    QuadSpace: {name: number(name.capitalize()) for name in ('one', 'two', 'three', 'four')},
+    VariableStretch3: dict(cutoff=number('Cutoff'), highest=number('Highest', .001, .999),
+        high=number('High'), low=number('Low'), lowest=number('Lowest', .001, .999),
+        restrict_width=boolean('Restrict width'), center=number('Center', 0, .999),
+        width=number('Width', 0, .5), blend=number('Blend', 0, .25)),
+    RuleOfThirds: dict(gradient=number('Gradient ratio'),
+        **{name: number(name.upper()) for name in ('px','py','qx','qy','rx','ry','sx','sy')},
+        tl=number('Lower edge at x=0'), tr=number('Lower edge at x=1'),
+        bl=number('Upper edge at x=0'), br=number('Upper edge at x=1'),
+        lt=number('Left edge at y=1'), lb=number('Left edge at y=0'),
+        rt=number('Right edge at y=1'), rb=number('Right edge at y=0')),
+}
+
+# Keep the first two entries stable for existing documents/tests and controls.
+TRANSFORM_TYPES = tuple(PARAMETERS)

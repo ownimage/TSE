@@ -27,31 +27,56 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 ## Use
 
 1. Open an image (Ctrl+O). PNG, JPEG, TIFF, BMP and WebP are supported by Pillow.
-2. Choose **Horizontal wrap** or **Crop** in the transform picker and click **Add**.
-   New transforms go at the end of the stack. You can add either type repeatedly.
+2. Choose a transform in the picker and click **Add**.
+   New transforms go at the end of the stack. You can add any type repeatedly.
    Select a row to edit its controls, use **Up / Down** to reorder it, or **Remove**
    to delete it. Each row keeps its own settings when moved or selected again.
    Removing every row shows the original image. **Reset selected transform**
    restores that row's defaults.
-   Each parameter has a **Slider / Number** button to switch its editor. Values
+   Each numeric parameter has a **Slider / Number** button to switch its editor. Values
    and limits are shared between both modes; sliders show a numeric readout.
-3. Try the transforms:
-
-   - **Horizontal wrap** implements the original Rotate with Point disabled:
-     source x = `(output x + offset) mod 1`. A value of 0.25 moves source content
-     left by one quarter; 1 equals 0. The app starts with one wrap at zero.
-   - **Crop** fills the output with a rectangle in its input. Left/top/right/bottom
-     range from 0 to 1, with (0, 0) at the top-left. Defaults select the central
-     80%; use 0/0/1/1 for the whole input. Bounds cannot cross. Crop changes the
-     sampled region; export dimensions remain independent.
-
+3. Select a row to edit its parameters. Color buttons open an RGBA picker;
+   alpha controls opacity. Checkboxes and rotation presets are also per node.
    The list reads from source at the top to output at the bottom. Sampling walks
    backwards, matching the Java application: `[Wrap, Crop]` samples
    `Wrap(Crop(output_coordinate))`. Swapping these rows gives a different image.
-4. Set output dimensions and supersampling. For example, 4 per axis evaluates
-   16 samples per final pixel and saves the requested dimensions.
+4. Set custom pixel dimensions or choose an output preset. A4/A3 and the
+   1000×500 mm preset use DPI to calculate dimensions; pixel presets retain their
+   pixel dimensions. **Original size** restores source dimensions; **Last saved
+   size** restores the last successful PNG export dimensions in this session.
+   Set supersampling: 4 per axis evaluates 16 samples per final pixel.
 5. Save PNG (Ctrl+Shift+S). Transparency is preserved; the preview checkerboard
-   is excluded from output.
+   is excluded from output. PNG files include the chosen DPI metadata.
+
+## Implemented transforms
+
+| Transform | Behavior and controls |
+| --- | --- |
+| Horizontal wrap | Legacy Rotate's linear branch: `x = (x + offset) mod 1`. 0.25 moves content left by a quarter. The initial stack has one wrap at zero. |
+| Crop | Maps the selected left/top/right/bottom rectangle over the whole output. Defaults to the central 80%; 0/0/1/1 selects the whole input. |
+| Border | Fits the input inside the selected rectangle and paints the surrounding border with an RGBA color. |
+| Circle Mask | Colored circular surround, with legacy diameter and blend behavior. The blend ring transitions into the color; it is not just a transparent raster mask. |
+| Rotate | Point rotation or horizontal wrap, free turns or quarter-turn presets, Extend scaling, and an out-of-bounds RGBA color. Initially uses point rotation. |
+| Polar | Circular polar sampling with rotation and outside-circle color. |
+| Square Polar | Polar sampling with radius normalized to the square boundary; rotation in degrees and out-of-bounds color. |
+| Soft Square Polar | Legacy reciprocal-distance mapping with rotation and power controls. |
+| Layer Cake | Two vertically mapped layers with cutoff, second-layer mirror/half-turn and half-width options. |
+| Quad Space | Four equal output quarters mapped between four sorted source dividers, wrapping the last interval. |
+| Variable Stretch | Piecewise quadratic/linear vertical stretch, cutoff and four vertical anchors; optional horizontal restriction, wrap-aware center, width and smooth blend. |
+| Rule of Thirds | Four editable P/Q/R/S points, eight crop-edge controls, the legacy quadrilateral mapping and gradient-controlled S splines. |
+
+All positions use top-left coordinates. Border/Crop's top means the lower numeric
+y bound (Java calls that bound bottom). Rule of Thirds labels crop edges by
+their screen position and x/y endpoint; P/Q/R/S must remain ordered inside a
+convex crop. Invalid or singular edits restore the last valid value and display
+the constraint. Stretch bounds avoid zero-size linear systems.
+
+Masks accumulate colors from the last node backwards using premultiplied alpha,
+as `TransformResult.setRGBA` does. Opaque samples stop early; partially transparent
+layers continue sampling earlier nodes. Circle Mask retains Java's /256 RGB
+quantization and replacement alpha in its blend ring. Polar centers have explicit
+finite source coordinates; Soft Square Polar's exact center/edge singularities
+use the legacy wrapped-origin result instead of propagating NaNs.
 
 The preview always scales the complete result into a centered 1×1 square,
 including rectangular source images and cropped regions. Width and height are
@@ -67,6 +92,10 @@ editing a crop bound updates its four-float bounds uniform. These edits reuse
 the shader, VAO and texture. Stack type/order changes rebuild the composed shader
 only when its sequence of types changes. All coordinate transforms execute per
 subsample before a single source lookup, without intermediate image filtering.
+Rule of Thirds prepares only four crop corners and four anchors on CPU, cached
+with its immutable control state; spline and image evaluation remain on GPU.
+Changing its gradient updates one float uniform; geometry edits update only
+changed small vectors. No application path iterates over image pixels on CPU.
 Preview draws directly to Qt's framebuffer. Export creates an output-sized GPU
 target and reads back only the finished RGBA image. No source upload occurs on export,
 resize or control changes. See the root `AGENTS.md` for the plan for persistent
@@ -81,20 +110,26 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_ui
 ```
 
-The renderer tests execute real GL shaders, including crop coordinates, inverse
-stack order, repeated types, empty stacks, composition without intermediate
-filtering, and resource/uniform counts. The UI smoke test exercises the picker,
-add/move/remove/reset, selection and independent row values, bounds validation,
-slider/number switching without changing state or GPU resources, empty stacks,
-square preview in wide and tall windows, PNG export and resize. It briefly opens a window and writes
-generated input, PNG output and a UI capture to the ignored `.test-output/`
-directory. These tests passed on an NVIDIA RTX 4090 / Windows.
+The 23 renderer/settings tests execute real GL shaders, including comparisons
+against test-only scalar translations of the executable Java formulas. They cover
+every node, non-default parameters, quarter-turn direction, skewed Rule of Thirds
+crops, both spline branches, alpha composition, inverse stack order, supersampling,
+repeated types, empty stacks, singular controls and resource/uniform counts.
+The independent CPU reference is never imported by application code.
+
+The UI smoke test edits every numeric, boolean, preset and color control, adds and
+removes all types, checks slider/number switching and validation, exports PNG with
+DPI, exercises output presets and verifies the square preview in wide and tall
+windows at fractional display scale. It writes generated files and UI captures to
+the ignored `.test-output/` directory. These tests passed on an NVIDIA RTX 4090 /
+Windows. No Java runtime/Maven build was used for these checks.
 
 ## Current scope
 
-Horizontal wrap, Crop and ordered transform controls are implemented. Point
-rotation, Canny, vector editing, project persistence and other transforms are
-later work.
+All registered legacy transforms except Woodcut and CannyEdge have an implemented
+GPU equivalent; Output's functionality lives in the output panel. Canny raster
+processing, its chain/segment/vector editing and styling, Woodcut, project
+persistence and interactive image overlays are later work.
 There are no placeholder controls or CPU transformation paths.
 
 Supersampling supports 1–8 per axis. Export is bounded by the device texture/

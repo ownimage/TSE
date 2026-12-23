@@ -1,14 +1,17 @@
 """Exercise the actual Qt GL context, preview, control, PNG export and resize."""
 from pathlib import Path
+from unittest.mock import patch
 from PIL import Image
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from tse_gpu.app import Window, configure_opengl
-from tse_gpu.transforms import Wrap, Crop
+from tse_gpu.transforms import TRANSFORM_TYPES, PARAMETERS, Wrap, Crop, RuleOfThirds
+from tse_gpu.output_settings import OUTPUT_PRESETS
 
 
 configure_opengl()
 app = QApplication([])
+app.setStyle('Fusion')
 window = Window()
 window.show()
 errors = []
@@ -21,7 +24,8 @@ def check_square_preview():
     left, bottom = (width - side) // 2, (height - side) // 2
     top = height - bottom - side
     uniforms = window.preview.renderer._uniforms
-    assert uniforms['output_size'] == (float(side), float(side))
+    assert uniforms['output_size'] == (float(side), float(side)), (uniforms, (width,height),
+        (window.preview.width(),window.preview.height(),window.preview.devicePixelRatioF()))
     assert uniforms['viewport_origin'] == (float(left), float(bottom))
     # Generated source has blue=0 everywhere. Check all four square edges are
     # painted, and any surrounding margin has the blue=33 clear color.
@@ -152,6 +156,81 @@ def check():
         assert window.preview.renderer.upload_count == 1
         assert window.preview.renderer.readback_count == 5
         assert window.preview.renderer.ctx.error == 'GL_NO_ERROR'
+
+        # OutputTransform's physical/pixel presets and DPI live in the output
+        # panel rather than becoming an inert shader node.
+        window.output_preset.setCurrentIndex(1)
+        window.dpi.setValue(150)
+        assert (window.width_input.value(),window.height_input.value()) == OUTPUT_PRESETS[0].pixels(150)
+        assert not window.width_input.isEnabled() and not window.height_input.isEnabled()
+        window.output_preset.setCurrentIndex(7)
+        assert (window.width_input.value(),window.height_input.value()) == (1920,1080)
+        window.original_size_button.click()
+        assert window.output_preset.currentIndex() == 0
+        assert (window.width_input.value(),window.height_input.value()) == source.size
+        window.width_input.setValue(9)
+        window.height_input.setValue(5)
+        window.samples.setValue(2)
+        with patch('tse_gpu.app.QFileDialog.getSaveFileName', return_value=(str(output/'saved-ui.png'),'')):
+            window.save_image()
+        with Image.open(output/'saved-ui.png') as saved:
+            assert saved.size == (9,5)
+            assert abs(saved.info['dpi'][0]-150) < .1
+        window.original_size_button.click()
+        window.last_size_button.click()
+        assert (window.width_input.value(),window.height_input.value()) == (9,5)
+
+        # Exercise every actual editor, then reset and reorder the new types.
+        # Grabbed framebuffers are explicit test-only readbacks.
+        while controls.nodes:
+            controls.list.setCurrentRow(0)
+            controls.remove_button.click()
+        for index,kind in enumerate(TRANSFORM_TYPES):
+            controls.type_picker.setCurrentIndex(index)
+            controls.add_button.click()
+            app.processEvents()
+            builds = renderer.program_build_count
+            for name,spec in PARAMETERS[kind].items():
+                field = controls.fields[kind][name]
+                if spec.kind == 'number':
+                    previous = field.value()
+                    field.mode_button.click()
+                    assert field.value() == previous
+                    proposed = previous+.01 if previous+.01 <= spec.maximum else previous-.01
+                    field.setValue(proposed)
+                    assert getattr(controls.nodes[-1],name) == field.value()
+                elif spec.kind == 'bool':
+                    field.setChecked(not field.isChecked())
+                    assert getattr(controls.nodes[-1],name) == field.isChecked()
+                elif spec.kind == 'choice':
+                    field.setCurrentIndex(2)
+                    assert getattr(controls.nodes[-1],name) == 2
+                else:
+                    field.setValue((.2,.4,.6,.5))
+                    assert getattr(controls.nodes[-1],name) == (.2,.4,.6,.5)
+                assert not controls.validation_message.text(), controls.validation_message.text()
+            app.processEvents()
+            window.preview.grabFramebuffer()
+            assert renderer.program_build_count == builds
+            assert renderer.ctx.error == 'GL_NO_ERROR'
+            controls.reset_button.click()
+            assert controls.nodes[-1] == kind()
+            controls.remove_button.click()
+        # Invalid RuleOfThirds geometry restores the old control state and tells
+        # the user which constraint failed, without replacing the working node.
+        controls.type_picker.setCurrentIndex(TRANSFORM_TYPES.index(RuleOfThirds))
+        controls.add_button.click()
+        controls.fields[RuleOfThirds]['px'].setValue(1)
+        assert controls.nodes == (RuleOfThirds(),)
+        assert controls.fields[RuleOfThirds]['px'].value() == .3
+        assert controls.validation_message.text()
+        controls.fields[RuleOfThirds]['gradient'].setValue(.6)
+        assert not controls.validation_message.text()
+        app.processEvents()
+        window.grab().save(str(output/'ui-rule-of-thirds.png'))
+        assert renderer.upload_count == 1
+        assert renderer.readback_count == 6
+        assert renderer.ctx.error == 'GL_NO_ERROR'
         print('Qt UI smoke passed:', window.preview.renderer.device)
     except BaseException as exc:
         errors.append(exc)

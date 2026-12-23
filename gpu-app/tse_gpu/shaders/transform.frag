@@ -7,10 +7,7 @@ uniform int samples_per_axis;
 uniform bool show_checker;
 out vec4 color;
 
-vec2 compose_coordinates(vec2 uv) {
-    // TRANSFORM_STEPS
-    return uv;
-}
+// TRANSFORM_HELPERS
 
 // Texture row zero is the TOP source row; public coordinates are top-left (0,0).
 vec4 fetch_premultiplied(ivec2 p) {
@@ -27,6 +24,11 @@ vec4 sample_source(vec2 uv) {
     return mix(mix(fetch_premultiplied(base), fetch_premultiplied(base + ivec2(1,0)), f.x),
                mix(fetch_premultiplied(base + ivec2(0,1)), fetch_premultiplied(base + ivec2(1,1)), f.x), f.y);
 }
+vec4 evaluate_stack(vec2 uv) {
+    vec4 acc = vec4(0);
+    // TRANSFORM_STEPS
+    return acc + (1.0-acc.a)*sample_source(uv);
+}
 void main() {
     vec2 pixel = floor(gl_FragCoord.xy - viewport_origin);
     vec4 sum = vec4(0);
@@ -35,7 +37,7 @@ void main() {
             vec2 sub = (vec2(x,y) + 0.5) / float(samples_per_axis);
             vec2 uv = (pixel + sub) / output_size;
             uv.y = 1.0 - uv.y;
-            sum += sample_source(compose_coordinates(uv));
+            sum += evaluate_stack(uv);
         }
     }
     sum /= float(samples_per_axis * samples_per_axis);

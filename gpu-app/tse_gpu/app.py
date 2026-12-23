@@ -8,10 +8,11 @@ from PySide6.QtGui import QSurfaceFormat, QAction
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton,
-    QSpinBox, QFileDialog, QMessageBox, QScrollArea)
+    QSpinBox, QComboBox, QFileDialog, QMessageBox, QScrollArea)
 
 from .renderer import Renderer
 from .transform_controls import TransformStack
+from .output_settings import OUTPUT_PRESETS
 
 
 def configure_opengl():
@@ -73,8 +74,9 @@ class Preview(QOpenGLWidget):
         target.use()
         target.clear(0.10, 0.11, 0.13, 1)
         if self.renderer.texture:
-            dpr = self.devicePixelRatioF()
-            width, height = round(self.width()*dpr), round(self.height()*dpr)
+            # Use Qt's actual attachment size. Python's round() differs from
+            # Qt's rounding at fractional device scales (e.g. 699×1.5 pixels).
+            width, height = target.size
             # The image domain is always the full 1×1 unit square, independent
             # of source aspect ratio, crop bounds and export dimensions.
             side = max(1, min(width, height))
@@ -104,6 +106,8 @@ class Window(QMainWindow):
         self.preview.ready.connect(lambda device: self.statusBar().showMessage(f'GPU: {device} · Open an image to begin'))
         self.preview.failed.connect(self.gpu_error)
         self.source = None
+        self.source_size = None
+        self.last_saved_size = None
 
         panel = QWidget()
         panel.setFixedWidth(310)
@@ -128,10 +132,21 @@ class Window(QMainWindow):
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.output_preset = QComboBox()
+        self.output_preset.addItem('Custom pixels')
+        self.output_preset.addItems([preset.title for preset in OUTPUT_PRESETS])
+        self.output_preset.currentIndexChanged.connect(self.update_output_preset)
+        self.dpi = QSpinBox()
+        self.dpi.setRange(30, 1000)
+        self.dpi.setValue(300)
+        self.dpi.valueChanged.connect(self.update_output_preset)
+        form.addRow('Size preset', self.output_preset)
+        form.addRow('DPI', self.dpi)
         self.width_input = QSpinBox()
         self.height_input = QSpinBox()
         for field in (self.width_input, self.height_input):
-            field.setRange(1, 32768)
+            field.setRange(1, 100000)
             field.setValue(1024)
         self.samples = QSpinBox()
         self.samples.setRange(1, 8)
@@ -139,6 +154,16 @@ class Window(QMainWindow):
         self.samples.setSuffix(' × per axis')
         form.addRow('Width', self.width_input)
         form.addRow('Height', self.height_input)
+        size_actions = QHBoxLayout()
+        self.original_size_button = QPushButton('Original size')
+        self.original_size_button.setEnabled(False)
+        self.original_size_button.clicked.connect(self.use_original_size)
+        self.last_size_button = QPushButton('Last saved size')
+        self.last_size_button.setEnabled(False)
+        self.last_size_button.clicked.connect(lambda: self.set_output_size(self.last_saved_size))
+        size_actions.addWidget(self.original_size_button)
+        size_actions.addWidget(self.last_size_button)
+        form.addRow(size_actions)
         form.addRow('Supersampling', self.samples)
         self.sample_label = QLabel()
         self.samples.valueChanged.connect(self.update_sample_label)
@@ -180,6 +205,25 @@ class Window(QMainWindow):
     def update_sample_label(self):
         self.sample_label.setText(f'{self.samples.value()**2} samples per output pixel; final dimensions stay as specified.')
 
+    def update_output_preset(self):
+        index = self.output_preset.currentIndex()
+        custom = index == 0
+        self.width_input.setEnabled(custom)
+        self.height_input.setEnabled(custom)
+        if not custom:
+            width, height = OUTPUT_PRESETS[index - 1].pixels(self.dpi.value())
+            self.width_input.setValue(width)
+            self.height_input.setValue(height)
+
+    def set_output_size(self, size):
+        if size:
+            self.output_preset.setCurrentIndex(0)
+            self.width_input.setValue(size[0])
+            self.height_input.setValue(size[1])
+
+    def use_original_size(self):
+        self.set_output_size(self.source_size)
+
     def open_image(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Open image', '', 'Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;All files (*)')
         if path:
@@ -190,8 +234,9 @@ class Window(QMainWindow):
             with Image.open(path) as original:
                 image = ImageOps.exif_transpose(original).convert('RGBA')
                 self.preview.load_image(image.size, image.tobytes())
-                self.width_input.setValue(image.width)
-                self.height_input.setValue(image.height)
+                self.source_size = image.size
+                self.use_original_size()
+                self.original_size_button.setEnabled(True)
             self.source = Path(path)
             self.source_label.setText(f'{self.source.name}\n{image.width} × {image.height}')
             self.save_button.setEnabled(True)
@@ -210,7 +255,9 @@ class Window(QMainWindow):
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             image = self.preview.export_image((self.width_input.value(), self.height_input.value()), self.samples.value())
-            image.save(path, format='PNG')
+            image.save(path, format='PNG', dpi=(self.dpi.value(), self.dpi.value()))
+            self.last_saved_size = image.size
+            self.last_size_button.setEnabled(True)
             self.statusBar().showMessage(f'Saved {path} · {self.samples.value()**2} GPU samples/pixel')
         except Exception as exc:
             QMessageBox.critical(self, 'Could not save image', str(exc))

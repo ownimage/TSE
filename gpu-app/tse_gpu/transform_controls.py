@@ -2,12 +2,13 @@
 from dataclasses import replace
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QComboBox, QFormLayout, QGroupBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
     QHBoxLayout, QLabel, QListWidget, QPushButton,
     QVBoxLayout, QWidget)
 
 from .numeric_control import NumericControl
-from .transforms import TRANSFORM_TYPES, Crop, Wrap
+from .color_control import ColorControl
+from .transforms import TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate, VariableStretch3
 
 
 class TransformStack(QGroupBox):
@@ -50,30 +51,45 @@ class TransformStack(QGroupBox):
         empty = QLabel('No transform selected. Add one above.')
         empty.setWordWrap(True)
         editor_layout.addWidget(empty)
-        wrap_page = QWidget()
-        wrap_layout = QVBoxLayout(wrap_page)
-        wrap_layout.setContentsMargins(0, 0, 0, 0)
-        wrap_layout.addWidget(QLabel('Horizontal offset (unit square)'))
-        self.offset = NumericControl('Horizontal offset in turns', suffix=' turns')
-        self.offset.valueChanged.connect(self.change_offset)
-        wrap_layout.addWidget(self.offset)
-        editor_layout.addWidget(wrap_page)
-
-        crop_page = QWidget()
-        crop_layout = QFormLayout(crop_page)
-        crop_layout.setContentsMargins(0, 0, 0, 0)
-        crop_hint = QLabel('Rectangle in the input unit square. Top-left is (0, 0).')
-        crop_hint.setWordWrap(True)
-        crop_layout.addRow(crop_hint)
-        self.crop_fields = {}
-        for name in ('left', 'top', 'right', 'bottom'):
-            field = NumericControl(f'Crop {name}')
-            field.valueChanged.connect(lambda value, name=name: self.change_crop(name, value))
-            self.crop_fields[name] = field
-            crop_layout.addRow(name.capitalize(), field)
-        editor_layout.addWidget(crop_page)
-        self.editor_pages = (empty, wrap_page, crop_page)
+        self.fields = {}
+        self.editor_pages = [empty]
+        for kind in TRANSFORM_TYPES:
+            page = QWidget()
+            form = QFormLayout(page)
+            form.setContentsMargins(0, 0, 0, 0)
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            title = QLabel(kind.title + '\nTop-left coordinates: (0, 0) to (1, 1).')
+            title.setWordWrap(True)
+            form.addRow(title)
+            self.fields[kind] = {}
+            for name, spec in PARAMETERS[kind].items():
+                label = f'{kind.title} {spec.label}'
+                if spec.kind == 'number':
+                    field = NumericControl(label, minimum=spec.minimum, maximum=spec.maximum)
+                    signal = field.valueChanged
+                elif spec.kind == 'bool':
+                    field = QCheckBox(spec.label)
+                    signal = field.toggled
+                elif spec.kind == 'color':
+                    field = ColorControl(label)
+                    signal = field.valueChanged
+                else:
+                    field = QComboBox()
+                    field.addItems(spec.choices)
+                    signal = field.currentIndexChanged
+                field.setAccessibleName(label)
+                signal.connect(lambda value, name=name: self.change_parameter(name, value))
+                self.fields[kind][name] = field
+                form.addRow('' if spec.kind == 'bool' else spec.label, field)
+            self.editor_pages.append(page)
+            editor_layout.addWidget(page)
+        # Stable handles for the original controls and their smoke checks.
+        self.offset = self.fields[Wrap]['offset']
+        self.crop_fields = self.fields[Crop]
         layout.addWidget(self.editors)
+        self.validation_message = QLabel()
+        self.validation_message.setWordWrap(True)
+        layout.addWidget(self.validation_message)
         self.reset_button = QPushButton('Reset selected transform')
         self.reset_button.clicked.connect(self.reset_transform)
         layout.addWidget(self.reset_button)
@@ -88,7 +104,9 @@ class TransformStack(QGroupBox):
         self.list.blockSignals(False)
         self.select_transform(selected)
 
-    def select_transform(self, row):
+    def select_transform(self, row, clear_message=True):
+        if clear_message:
+            self.validation_message.clear()
         selected = 0 <= row < len(self.nodes)
         self.up_button.setEnabled(selected and row > 0)
         self.down_button.setEnabled(selected and row < len(self.nodes) - 1)
@@ -98,25 +116,39 @@ class TransformStack(QGroupBox):
             self.show_editor(0)
             return
         node = self.nodes[row]
-        if isinstance(node, Wrap):
-            self.show_editor(1)
-            self.offset.blockSignals(True)
-            self.offset.setValue(node.offset)
-            self.offset.blockSignals(False)
-        else:
-            self.show_editor(2)
-            # Update all bounds with signals blocked: changing selection must
-            # never edit the selected node or clamp a different node's values.
-            for name, field in self.crop_fields.items():
-                field.blockSignals(True)
-                field.setRange(0, 1)
-                field.setValue(getattr(node, name))
-            self.crop_fields['left'].setMaximum(node.right - .001)
-            self.crop_fields['right'].setMinimum(node.left + .001)
-            self.crop_fields['top'].setMaximum(node.bottom - .001)
-            self.crop_fields['bottom'].setMinimum(node.top + .001)
-            for field in self.crop_fields.values():
-                field.blockSignals(False)
+        kind = type(node)
+        self.show_editor(TRANSFORM_TYPES.index(kind) + 1)
+        controls = self.fields[kind]
+        # Block every field before adjusting any limits; a different selected
+        # node's old values must never be clamped back into document state.
+        for field in controls.values():
+            field.blockSignals(True)
+        for name, spec in PARAMETERS[kind].items():
+            field, value = controls[name], getattr(node, name)
+            if spec.kind == 'number':
+                field.setRange(spec.minimum, spec.maximum)
+                field.setValue(value)
+            elif spec.kind == 'bool':
+                field.setChecked(value)
+            elif spec.kind == 'choice':
+                field.setCurrentIndex(value)
+            else:
+                field.setValue(value)
+        if isinstance(node, (Crop, Border)):
+            controls['left'].setMaximum(min(PARAMETERS[kind]['left'].maximum, node.right - .001))
+            controls['right'].setMinimum(max(PARAMETERS[kind]['right'].minimum, node.left + .001))
+            controls['top'].setMaximum(min(PARAMETERS[kind]['top'].maximum, node.bottom - .001))
+            controls['bottom'].setMinimum(max(PARAMETERS[kind]['bottom'].minimum, node.top + .001))
+        if isinstance(node, VariableStretch3):
+            controls['lowest'].setMaximum(node.highest - .001)
+            controls['highest'].setMinimum(node.lowest + .001)
+            controls['low'].setMaximum(node.high - .001)
+            controls['high'].setMinimum(node.low + .001)
+        if isinstance(node, Rotate):
+            controls['turns'].setEnabled(node.preset == 0)
+            controls['extend'].setEnabled(node.point)
+        for field in controls.values():
+            field.blockSignals(False)
 
     def show_editor(self, selected):
         for index, page in enumerate(self.editor_pages):
@@ -152,15 +184,17 @@ class TransformStack(QGroupBox):
         self.select_transform(row)
         self.changed.emit(self.nodes)
 
-    def change_offset(self, value):
+    def change_parameter(self, name, value):
         row = self.list.currentRow()
-        if 0 <= row < len(self.nodes) and isinstance(self.nodes[row], Wrap):
-            self.replace_selected(replace(self.nodes[row], offset=value))
-
-    def change_crop(self, name, value):
-        row = self.list.currentRow()
-        if 0 <= row < len(self.nodes) and isinstance(self.nodes[row], Crop):
-            self.replace_selected(replace(self.nodes[row], **{name: value}))
+        if 0 <= row < len(self.nodes):
+            try:
+                node = replace(self.nodes[row], **{name: value})
+            except ValueError as exc:
+                self.validation_message.setText(str(exc))
+                self.select_transform(row, clear_message=False)
+                return
+            self.validation_message.clear()
+            self.replace_selected(node)
 
     def reset_transform(self):
         row = self.list.currentRow()

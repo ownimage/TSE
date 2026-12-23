@@ -148,9 +148,14 @@ aspect ratio, crop bounds and the chosen export dimensions.
 each node retains independent values, repeated types and empty stacks are supported.
 `numeric_control.py`: per-parameter Slider/Number switch with synchronized values,
 slider readouts and shared bounds. Editor switching changes only UI presentation.
-`transforms.py`: immutable Wrap/Crop control state, independent of Qt/GL resources.
+`transforms.py`: immutable state and parameter descriptions for Wrap, Crop,
+Border, CircleMask, Rotate, Polar, SquarePolar, SoftSquarePolar, LayerCake,
+QuadSpace, VariableStretch3 and RuleOfThirds, independent of Qt/GL resources.
+`color_control.py`: RGBA picker. `output_settings.py`: all twelve legacy output
+presets, physical dimensions converted using DPI, alongside custom pixel sizes,
+original size, last saved size and PNG DPI metadata in the output panel.
 
-`gpu-app/tse_gpu/renderer.py` and `shaders/`: one persistent source texture,
+`gpu-app/tse_gpu/renderer.py`, `shader_nodes.py` and `shaders/`: one persistent source texture,
 one shader/VAO shared by preview and export, cached uniform values, GPU bilinear
 sampling and supersampling. Horizontal wrap is exactly the horizontal
 wrap branch of legacy `RotateTransform.linearRotate`: `x = mod1(x + offset)`.
@@ -160,8 +165,24 @@ Defaults select 0.1–0.9 on both axes; bounds cannot cross. Stacks are listed f
 source to output and sampled in reverse. Coordinates compose per subsample before
 source sampling; no intermediate rasterization occurs. Shaders rebuild only when
 the sequence of node types changes, with parameter values kept in uniforms.
-Point rotation, Canny and other legacy features are not yet implemented.
-Do not describe this as a complete port.
+Rotate supports point/linear modes, free and fixed quarter turns, Extend and OOB
+color. The remaining requested coordinate/mask transforms are now implemented
+from their executable Java formulas. Border remaps the interior; masks accumulate
+premultiplied layers in reverse stack order as TransformResult.setRGBA does.
+Opaque samples terminate early, partially transparent samples continue upstream.
+CircleMask preserves the legacy /256 RGB quantization and alpha replacement in
+the blend ring. Polar/SquarePolar centers have explicit finite source coordinates;
+SoftSquarePolar's exact center/edge singularities use its wrapped-origin result.
+RuleOfThirds includes quadrilateral crop and SSpline, not a grid overlay. Its four
+corners and four mapped anchors are prepared in `control_geometry.py` and cached
+on the immutable node; splines and all pixel evaluation execute on GPU. Anchor
+edits invalidate this preparation (the Java cache could retain stale anchors).
+Invalid/collapsed crop geometry and singular stretch bounds are rejected by the
+model/UI. Parameter edits never rebuild shaders; changed small geometry vectors
+are written only when needed.
+Woodcut and CannyEdge remain deferred at the user's request. Project persistence
+and interactive image overlays are not implemented. Do not describe this as a
+complete port of the entire Java application's UI/features.
 
 Export allocates an output-sized FBO and reads it once; it does not upload the
 source again. No intermediate oversampled image is allocated. Preview makes no
@@ -170,6 +191,9 @@ write counts plus shader-build counts for regression checks. They count applicat
 operations, not driver-internal transfers. A control edit at stable viewport size writes one
 float uniform for wrap or one four-float bounds uniform for crop. Preview/export
 switching also updates sampling/output uniforms.
+Preview reads Qt's actual framebuffer attachment dimensions, including fractional
+device scale; do not substitute Python's round(width*DPR), which can differ by one
+pixel from Qt's rounding.
 
 Run instructions and limits are in `gpu-app/README.md`. Dependencies are pinned
 in `gpu-app/requirements.txt`; keep `.venv`, caches and test output untracked.
@@ -180,14 +204,20 @@ Run from `gpu-app/`:
 .\.venv\Scripts\python.exe -m tests.smoke_ui
 ```
 
-These require a real GL context. Tests verify identity/orientation, wrap direction,
+These require a real GL context. The 23 renderer/settings tests verify identity/orientation, wrap direction,
 periodicity, crop bounds/orientation, inverse stack order, repeated types, empty
 stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
 interpolation, supersampling, viewport origin, source replacement, invalid sizes
-and transfer/uniform/shader-build counts. The UI smoke test uses the actual Qt GL
+and transfer/uniform/shader-build counts. Test-only scalar translations of the
+Java formulas validate every transform, non-default parameters, alpha/mask order,
+rotation presets, skewed RuleOfThirds geometry and its spline branches. The
+application never imports these CPU references. Output presets are also checked.
+The UI smoke test uses the actual Qt GL
 context, exercises add/move/remove/reset, selection and independent values, bounds,
 slider/number switching without state or GPU writes, empty stacks, renders and saves
-output, verifies the square preview in wide/tall windows, and checks GL errors. Its explicit
+output with DPI, edits every node's numeric/boolean/color/preset controls, verifies
+output presets, original/last saved size, square preview in wide/tall windows, and
+checks GL errors. Its explicit
 screenshot readback is test-only. Do not silently skip GPU tests when GPU setup fails.
 
 Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.

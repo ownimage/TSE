@@ -1,4 +1,4 @@
-"""A unit-square parameter with interchangeable number and slider editors."""
+"""A scalar parameter with interchangeable number and slider editors."""
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QSlider,
     QToolButton, QWidget)
@@ -8,11 +8,11 @@ class NumericControl(QWidget):
     valueChanged = Signal(float)
     SCALE = 1000
 
-    def __init__(self, name, suffix=''):
+    def __init__(self, name, suffix='', minimum=0., maximum=1.):
         super().__init__()
         self.spinner = QDoubleSpinBox()
-        self.spinner.setRange(0, 1)
         self.spinner.setDecimals(3)
+        self.spinner.setRange(minimum, maximum)
         self.spinner.setSingleStep(.01)
         self.spinner.setSuffix(suffix)
         self.spinner.setAccessibleName(name)

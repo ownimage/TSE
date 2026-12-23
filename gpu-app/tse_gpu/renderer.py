@@ -2,7 +2,8 @@
 from pathlib import Path
 import moderngl
 
-from .transforms import Wrap, Crop
+from .transforms import TRANSFORM_TYPES
+from .shader_nodes import shader_node, uniforms
 
 
 class Renderer:
@@ -11,6 +12,8 @@ class Renderer:
         shaders = Path(__file__).with_name('shaders')
         self._vertex_shader = (shaders / 'fullscreen.vert').read_text()
         self._fragment_shader = (shaders / 'transform.frag').read_text()
+        self._fragment_shader = self._fragment_shader.replace('// TRANSFORM_HELPERS',
+            (shaders / 'transform_helpers.glsl').read_text())
         self.program = None
         self.vao = None
         self._topology = None
@@ -25,7 +28,7 @@ class Renderer:
 
     def _prepare_stack(self, transforms):
         topology = tuple(type(node) for node in transforms)
-        if any(kind not in (Wrap, Crop) for kind in topology):
+        if any(kind not in TRANSFORM_TYPES for kind in topology):
             raise ValueError('Unsupported transform type.')
         if topology == self._topology:
             return
@@ -33,16 +36,9 @@ class Renderer:
         # RenderService visits the last node first. Compose coordinates once per
         # output subsample, without rasterizing or filtering between transforms.
         for index in reversed(range(len(transforms))):
-            name = f'node_{index}'
-            if topology[index] is Wrap:
-                declarations.append(f'uniform float {name}_offset;')
-                steps.append(f'uv.x = fract(uv.x + {name}_offset);')
-            else:
-                declarations.append(f'uniform vec4 {name}_bounds;')
-                # CropTransform: left+x*(right-left), lowY+y*(highY-lowY).
-                # Legacy calls lowY "bottom"; our top-left UI calls it "top".
-                steps.append(f'uv = {name}_bounds.xy + uv * '
-                             f'({name}_bounds.zw - {name}_bounds.xy);')
+            node_declarations, code = shader_node(index, transforms[index])
+            declarations.extend(node_declarations)
+            steps.append(code)
         fragment = self._fragment_shader.replace('// TRANSFORM_UNIFORMS', '\n'.join(declarations))
         fragment = fragment.replace('// TRANSFORM_STEPS', '\n    '.join(steps))
         program = self.ctx.program(vertex_shader=self._vertex_shader, fragment_shader=fragment)
@@ -93,10 +89,8 @@ class Renderer:
         self.ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
         self.texture.use(0)
         for index, node in enumerate(transforms):
-            if isinstance(node, Wrap):
-                self._set(f'node_{index}_offset', float(node.offset % 1.0))
-            else:
-                self._set(f'node_{index}_bounds', (node.left, node.top, node.right, node.bottom))
+            for name, value in uniforms(node).items():
+                self._set(f'node_{index}_{name}', value)
         self._set('output_size', tuple(float(n) for n in size))
         self._set('viewport_origin', tuple(float(n) for n in self.ctx.viewport[:2]))
         self._set('samples_per_axis', samples)
