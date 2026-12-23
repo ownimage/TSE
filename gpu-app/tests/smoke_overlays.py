@@ -159,7 +159,7 @@ def check():
         window.grab().save(str(output/'overlay-mask-after.png'))
 
         select_only(Rotate,'after')
-        angle = -.3*math.tau
+        angle = .3*math.tau
         drag((.5+.4*math.cos(angle),.5+.4*math.sin(angle)),(.9,.5),'rotation')
         near(min(controls.nodes[0].turns,1-controls.nodes[0].turns),0)
         controls.fields[Rotate]['preset'].setCurrentIndex(2)
@@ -174,7 +174,7 @@ def check():
         near(controls.nodes[0].offset,.3)
 
         select_only(Polar,'after')
-        drag((.5,0),(.95,.5),'rotation')
+        drag((.5,1),(.95,.5),'rotation')
         near(controls.nodes[0].rotate,.75)
         window.preview_tabs.setCurrentIndex(0)
         settle()
@@ -191,7 +191,7 @@ def check():
         assert not window.preview.overlay.items
 
         select_only(LayerCake,'after')
-        drag((.3,.5),(.3,.7),'cutoff')
+        drag((.3,.5),(.3,.3),'cutoff')
         near(controls.nodes[0].cutoff,.7)
         select_only(QuadSpace,'before')
         drag((.125,.6),(.2,.6),'one')
@@ -199,38 +199,45 @@ def check():
         select_only(VariableStretch3,'after')
         drag((.5,.1),(.75,.1),'center')
         near(controls.nodes[0].center,.75)
-        drag((.5,.4),(.55,.4),'width')
+        drag((.5,.55),(.55,.55),'width')
         near(controls.nodes[0].width,.2)
-        drag((.1,.2),(.1,.3),'lowest')
+        drag((.1,.8),(.1,.7),'lowest')
         near(controls.nodes[0].lowest,.3)
         window.preview_tabs.setCurrentIndex(0)
         settle()
-        drag((.1,.4),(.1,.42),'low')
+        drag((.1,.6),(.1,.58),'low')
         near(controls.nodes[0].low,.42)
+        controls.fields[VariableStretch3]['cutoff'].setValue(.9)
+        settle()
+        cutoff = next(g for g in window.preview.overlay.items if g.key == 'cutoff')
+        near(cutoff.points[0][1],.1)
+        drag((.1,.1),(.1,.15),'cutoff')
+        near(controls.nodes[0].cutoff,.85)
+        window.grab().save(str(output/'overlay-stretch-before.png'))
 
         select_only(RuleOfThirds,'before')
         window.resize(1000,800)
         settle()
-        drag((.3,.3),(.32,.34),'p')
+        drag((.3,.7),(.32,.66),'p')
         near(controls.nodes[0].px,.32)
         near(controls.nodes[0].py,.34)
         near(controls.fields[RuleOfThirds]['px'].value(),.32)
-        drag((.001,.8),(.001,.82),'tl')
+        drag((.001,.2),(.001,.18),'tl')
         near(controls.nodes[0].tl,.82)
         window.grab().save(str(output/'overlay-rule-before.png'))
         canvas = window.preview.overlay
         original = controls.nodes[0]
-        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,original.py)))
-        QTest.mouseMove(canvas,position((.36,.38)),delay=10)
+        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,1-original.py)))
+        QTest.mouseMove(canvas,position((.36,.62)),delay=10)
         assert controls.nodes[0] != original
         QTest.keyClick(canvas,Qt.Key_Escape)
-        QTest.mouseRelease(canvas,Qt.LeftButton,pos=position((.36,.38)))
+        QTest.mouseRelease(canvas,Qt.LeftButton,pos=position((.36,.62)))
         assert controls.nodes[0] == original
         # Selection invalidates an in-flight drag, including repeated types.
         add(RuleOfThirds)
         controls.list.setCurrentRow(0)
         settle()
-        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,original.py)))
+        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,1-original.py)))
         controls.list.setCurrentRow(1)
         QTest.mouseRelease(canvas,Qt.LeftButton,pos=position((.4,.4)))
         assert controls.nodes[1] == RuleOfThirds()

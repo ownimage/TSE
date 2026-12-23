@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
 
 from .numeric_control import NumericControl
 from .color_control import ColorControl
-from .transforms import TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate, VariableStretch3
+from .transforms import (TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate,
+                        VariableStretch3, LayerCake, RuleOfThirds)
 
 
 class TransformStack(QGroupBox):
@@ -60,7 +61,13 @@ class TransformStack(QGroupBox):
             form = QFormLayout(page)
             form.setContentsMargins(0, 0, 0, 0)
             form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-            title = QLabel(kind.title + '\nTop-left coordinates: (0, 0) to (1, 1).')
+            if kind in (VariableStretch3,LayerCake,RuleOfThirds):
+                hint = 'Heights: 0 at the bottom, 1 at the top.'
+            elif kind is Rotate:
+                hint = 'Positive turns rotate the image clockwise.'
+            else:
+                hint = 'Top-left image coordinates: (0, 0) to (1, 1).'
+            title = QLabel(kind.title + '\n' + hint)
             title.setWordWrap(True)
             form.addRow(title)
             self.fields[kind] = {}

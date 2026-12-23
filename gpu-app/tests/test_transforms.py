@@ -92,7 +92,7 @@ class TransformTests(unittest.TestCase):
         image.putdata(pixels)
         self.renderer.upload(image.size,image.tobytes())
         self.assertEqual(self.rendered((Rotate(turns=.1,preset=2),),(2,2)),
-                         [pixels[1],pixels[3],pixels[0],pixels[2]])
+                         [pixels[2],pixels[0],pixels[3],pixels[1]])
         self.assertEqual(self.rendered((Rotate(turns=.1,preset=1),),(2,2)),pixels)
 
     def test_rule_of_thirds_controls_land_on_third_intersections(self):

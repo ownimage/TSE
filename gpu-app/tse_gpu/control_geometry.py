@@ -1,5 +1,7 @@
 """Small RuleOfThirds control geometry, ported from Line/Quadrilateral.java.
 
+Coordinates here retain Java's Y-up convention. The shader/guide adapters convert
+at their image boundaries; do not reflect the cached geometry a second time.
 Only four corners and four anchors are prepared on CPU. Image evaluation,
 splines, sampling and supersampling execute on the GPU.
 """

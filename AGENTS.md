@@ -130,6 +130,11 @@ References checked during the initial rewrite:
    horizontal repeat, vertical clamp, premultiplied-alpha interpolation/averaging,
    straight-alpha PNG output. Current RGB arithmetic is in encoded image values;
    ICC conversion, linear-light filtering and HDR are future work.
+   Legacy height parameters use 0 at the bottom and 1 at the top. Java
+   PictureType.getColor/setColor reverse rows; JavaFX GrafittiImp draws y as 1-y.
+   Convert image coordinates into/out of those formulas at EACH node boundary,
+   and apply the same convention to guides/drags. Do not feed top-left Y directly
+   into the original Y-up formulas or fix only the overlay positions.
 10. Keep one real execution path. No skeleton GPU engines, commented-out legacy
     alternatives, silent CPU transform fallbacks or speculative backend factories.
     Add abstractions only when an implemented second feature needs them.
@@ -174,11 +179,23 @@ and export, with separate cached uniform values per program, GPU bilinear
 sampling and supersampling. Horizontal wrap is exactly the horizontal
 wrap branch of legacy `RotateTransform.linearRotate`: `x = mod1(x + offset)`.
 Crop implements the legacy affine rectangle formula. Its UI uses top-left
-coordinates: top is the lower y bound (called bottom in the Java formula).
+rectangle bounds, with the Java bounds adapted as bottomJava=1-bottomUI and
+topJava=1-topUI. Border uses the same explicit bounds adaptation.
 Defaults select 0.1–0.9 on both axes; bounds cannot cross. Stacks are listed from
 source to output and sampled in reverse. Coordinates compose per subsample before
 source sampling; no intermediate rasterization occurs. Shaders rebuild only when
 the sequence of node types changes, with parameter values kept in uniforms.
+`Y_UP_TRANSFORMS` in `transforms.py` identifies Rotate, Polar, SquarePolar,
+SoftSquarePolar, LayerCake, VariableStretch3 and RuleOfThirds. `shader_node`
+conjugates each of these formulas by uv.y=1-uv.y, preserving top-left image
+coordinates between nodes. `overlay_controls` reflects their native guides and
+mouse positions accordingly. Height controls increase upward: stretch cutoff .9
+is 10% below the top; high/highest lie above low/lowest. RuleOfThirds' cached
+geometry stays in Y-up coordinates, with P/Q below R/S. Its tl/tr are top edges.
+Positive point rotation now produces clockwise image rotation as the preset
+names promise; polar zero angle is at the top, increasing clockwise, with radius
+zero sampling the source bottom. Crop/Border's adapted top-left bounds, X-only
+Wrap/QuadSpace and symmetric CircleMask keep their previous orientation.
 Rotate supports point/linear modes, free and fixed quarter turns, Extend and OOB
 color. The remaining requested coordinate/mask transforms are now implemented
 from their executable Java formulas. Border remaps the interior; masks accumulate
@@ -219,7 +236,7 @@ Run from `gpu-app/`:
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-These require a real GL context. The 33 automated tests verify control-guide spaces
+These require a real GL context. The 42 automated tests verify control-guide spaces
 and drag constraints, shader-cache reuse/eviction, identity/orientation, wrap direction,
 periodicity, crop bounds/orientation, inverse stack order, repeated types, empty
 stacks, composition without intermediate filtering, PNG byte roundtrip, alpha
@@ -228,6 +245,11 @@ and transfer/uniform/shader-build counts. Test-only scalar translations of the
 Java formulas validate every transform, non-default parameters, alpha/mask order,
 rotation presets, skewed RuleOfThirds geometry and its spline branches. The
 application never imports these CPU references. Output presets are also checked.
+`test_orientation.py` adds nine independent screen-space fixtures (vertical
+ramps, clockwise corner colors, polar cardinal/radius positions, asymmetric
+Crop/Border bounds, RuleOfThirds anchors and upward-increasing guides/drags).
+Do not rely only on formula translations: the earlier formula oracle shared
+the application's missing Y-origin conversion and failed to catch reflections.
 The UI smoke test uses the actual Qt GL
 context, exercises add/move/remove/reset, selection and independent values, bounds,
 slider/number switching without state or GPU writes, empty stacks, renders and saves
@@ -238,6 +260,24 @@ screenshot readback is test-only. Do not silently skip GPU tests when GPU setup 
 The overlay smoke test performs actual Qt mouse drags for all supported handle
 types, verifies selected/whole-stack views, full-stack export with guides excluded,
 Escape cancellation, selection changes, resize/DPR mapping and transfer counts.
+It also verifies height drag direction and a near-top stretch cutoff.
 
 Initial validation used Python 3.14 and NVIDIA GeForce RTX 4090 on Windows.
-The legacy Maven build was not run (Java/Maven unavailable in this environment).
+The original Java Perception application was subsequently built and launched on
+this Windows workspace using local Temurin Java 11 and IntelliJ's Maven 3.9.9.
+The existing scripts are `build.cmd` / `build.sh` (`mvn clean install -DskipTests
+-T 4C`) and `perception/run.cmd` (offline Maven exec:java for FXPerception).
+The full reactor fails because the separate imageOrganizer module requests
+framework 0.1-SNAPSHOT while framework is 0.0.1-SNAPSHOT. Perception/framework
+build successfully by adding `--projects perception --also-make` to MAVEN_ARGS;
+the original scripts and Java sources were not changed. Tests are skipped by the
+existing build script (test sources do compile).
+
+Ignored, workspace-local setup is in `.java-tools/`: `env.ps1` sets Java/Maven
+PATH, a local Maven repository/settings mirror and process-local Java user.home
+for JavaFX's native cache. `build-original.ps1` invokes the existing build.cmd
+with the Perception scope; `run-original.ps1` invokes perception/run.cmd in its
+required working directory. JavaFX 11 needs this writable native cache when run
+in the workspace sandbox. The exec plugin was cached online once before using
+the existing offline run command. Build output: perception/target/FXPerception.jar;
+build log: .java-tools/build-perception.log. No system Java/PATH settings changed.

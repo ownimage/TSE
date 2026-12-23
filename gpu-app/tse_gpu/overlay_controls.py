@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 import math
 
 from .transforms import (PARAMETERS, Wrap, Crop, Border, CircleMask, Rotate, Polar,
-    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds)
+    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds,
+    Y_UP_TRANSFORMS)
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,14 @@ class Guide:
 
 
 def guides(node, side):
+    """Return top-left image positions, including for Y-up height parameters."""
+    items = _native_guides(node,side)
+    if type(node) in Y_UP_TRANSFORMS:
+        return tuple(replace(item,points=tuple((x,1-y) for x,y in item.points)) for item in items)
+    return items
+
+
+def _native_guides(node, side):
     if node is None:
         return ()
     result = []
@@ -111,13 +120,13 @@ def guides(node, side):
                         vertical('blend',(node.center+sign*(node.width+node.blend))%1,'Blend')
     elif isinstance(node,RuleOfThirds):
         if side == 'before':
-            for key,a,b in (('upper',(0,node.bl),(1,node.br)),('lower',(0,node.tl),(1,node.tr)),
+            for key,a,b in (('bottom',(0,node.bl),(1,node.br)),('top',(0,node.tl),(1,node.tr)),
                             ('left',(node.lb,0),(node.lt,1)),('right',(node.rb,0),(node.rt,1))):
                 line(key,(a,b),'',False)
-            for name,position,label in (('bl',(0,node.bl),'Upper left'),('br',(1,node.br),'Upper right'),
-                    ('tl',(0,node.tl),'Lower left'),('tr',(1,node.tr),'Lower right'),
-                    ('lb',(node.lb,0),'Left at y=0'),('lt',(node.lt,1),'Left at y=1'),
-                    ('rb',(node.rb,0),'Right at y=0'),('rt',(node.rt,1),'Right at y=1')):
+            for name,position,label in (('bl',(0,node.bl),'Bottom left'),('br',(1,node.br),'Bottom right'),
+                    ('tl',(0,node.tl),'Top left'),('tr',(1,node.tr),'Top right'),
+                    ('lb',(node.lb,0),'Left at bottom'),('lt',(node.lt,1),'Left at top'),
+                    ('rb',(node.rb,0),'Right at bottom'),('rt',(node.rt,1),'Right at top')):
                 point(name,position,label)
             positions = tuple((getattr(node,n+'x'),getattr(node,n+'y')) for n in 'pqrs')
             line('anchors',positions+(positions[0],),'',False)
@@ -131,7 +140,10 @@ def guides(node, side):
 
 
 def drag_changes(node, key, side, start, position):
-    """Translate one handle drag into an atomic parameter edit."""
+    """Translate top-left image mouse coordinates into parameter values."""
+    if type(node) in Y_UP_TRANSFORMS:
+        start = start[0],1-start[1]
+        position = position[0],1-position[1]
     x,y = position
     changes = {}
     if isinstance(node,(Crop,Border)):

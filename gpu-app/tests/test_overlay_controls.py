@@ -39,8 +39,8 @@ class OverlayControlTests(unittest.TestCase):
         self.assertEqual(self.changes(Wrap(.2),'rotation','after',(.8,.5),(.3,.5)),dict(offset=.7))
 
     def test_rotation_and_polar_angles_follow_inverse_sampling(self):
-        self.assertEqual(self.changes(Rotate(),'rotation','after',(.5,.1),(.5,.9)),dict(turns=.75))
-        self.assertEqual(self.changes(Polar(),'rotation','after',(.5,0),(1,.5)),dict(rotate=.75))
+        self.assertEqual(self.changes(Rotate(),'rotation','after',(.5,.1),(.5,.9)),dict(turns=.25))
+        self.assertEqual(self.changes(Polar(),'rotation','after',(.5,1),(1,.5)),dict(rotate=.75))
         self.assertEqual(self.changes(SquarePolar(),'rotation','before',(.5,.5),(.25,.5)),dict(rotate=90.))
         self.assertEqual(self.changes(SoftSquarePolar(),'rotation','before',(.375,.5),(.5,.5)),dict(rotate=.625))
         self.assertFalse(self.changes(Rotate(),'rotation','after',(.5,.1),(.5,.5)))
@@ -53,12 +53,12 @@ class OverlayControlTests(unittest.TestCase):
         self.assertEqual(self.changes(node,'blend','after',(.5,.365),(.5,.35)),dict(blend=.5))
 
     def test_layer_quad_and_stretch_handles(self):
-        self.assertEqual(self.changes(LayerCake(),'cutoff','after',(.5,.5),(.5,1)),dict(cutoff=.833))
+        self.assertEqual(self.changes(LayerCake(),'cutoff','after',(.5,.5),(.5,0)),dict(cutoff=.833))
         self.assertEqual(self.changes(QuadSpace(),'two','before',(.375,.5),(.2,.5)),dict(two=.2))
         node = VariableStretch3(center=.02,width=.1)
         self.assertEqual(self.changes(node,'width','after',(.92,.5),(.87,.5)),dict(width=.15))
         self.assertEqual(self.changes(node,'blend','after',(.795,.5),(.77,.5)),dict(blend=.15))
-        self.assertEqual(self.changes(node,'lowest','after',(.5,.2),(.5,.9)),dict(lowest=.599))
+        self.assertEqual(self.changes(node,'lowest','after',(.5,.8),(.5,.1)),dict(lowest=.599))
         before = {item.key for item in guides(node,'before')}
         after = {item.key for item in guides(node,'after')}
         self.assertEqual(before,{'low','high','cutoff'})
@@ -66,13 +66,13 @@ class OverlayControlTests(unittest.TestCase):
 
     def test_rule_anchor_edits_are_atomic_and_stop_at_crop(self):
         node = RuleOfThirds()
-        self.assertEqual(self.changes(node,'p','before',(.3,.3),(.32,.34)),dict(px=.32,py=.34))
-        boundary = self.changes(node,'p','before',(.3,.3),(1,1))
+        self.assertEqual(self.changes(node,'p','before',(.3,.7),(.32,.66)),dict(px=.32,py=.34))
+        boundary = self.changes(node,'p','before',(.3,.7),(1,0))
         edited = replace(node,**boundary)
         self.assertLess(edited.px,edited.qx)
         self.assertLess(edited.py,edited.sy)
         self.assertGreater(edited.px,node.px)
-        self.assertEqual(self.changes(node,'tl','before',(0,.8),(0,.82)),dict(tl=.82))
+        self.assertEqual(self.changes(node,'tl','before',(0,.2),(0,.18)),dict(tl=.82))
 
     def test_all_guide_coordinates_are_finite(self):
         for node in (Crop(),Border(),CircleMask(diameter=0),CircleMask(blend=1),

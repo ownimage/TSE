@@ -3,7 +3,8 @@ from dataclasses import fields
 import re
 
 from .transforms import (Wrap, Crop, Border, CircleMask, Rotate, Polar,
-    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds)
+    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds,
+    Y_UP_TRANSFORMS)
 
 
 CODE = {
@@ -135,6 +136,10 @@ def shader_node(index, node):
             kind = 'float'
         declarations.append(f'uniform {kind} {prefix}{name};')
     code = re.sub(r'@(\w+)', lambda match: prefix + match[1], CODE[type(node)])
+    if type(node) in Y_UP_TRANSFORMS:
+        # Top-left image -> Java's Y-up formula -> top-left source coordinate.
+        # Keeping this inside each node also preserves mixed-stack semantics.
+        code = 'uv.y = 1.0-uv.y;\n' + code + '\nuv.y = 1.0-uv.y;'
     # Every node has a private scope; only uv and the premultiplied accumulator
     # cross node boundaries. Opaque samples terminate before reaching the source.
     return declarations, '{\n' + code + '\n}\nif (acc.a >= 1.0) return acc;'

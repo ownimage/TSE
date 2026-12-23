@@ -98,27 +98,46 @@ so revisiting a warmed Before/After view reuses its program and uniform cache.
 | Crop | Maps the selected left/top/right/bottom rectangle over the whole output. Defaults to the central 80%; 0/0/1/1 selects the whole input. |
 | Border | Fits the input inside the selected rectangle and paints the surrounding border with an RGBA color. |
 | Circle Mask | Colored circular surround, with legacy diameter and blend behavior. The blend ring transitions into the color; it is not just a transparent raster mask. |
-| Rotate | Point rotation or horizontal wrap, free turns or quarter-turn presets, Extend scaling, and an out-of-bounds RGBA color. Initially uses point rotation. |
-| Polar | Circular polar sampling with rotation and outside-circle color. |
+| Rotate | Point rotation or horizontal wrap, free turns or quarter-turn presets, Extend scaling, and an out-of-bounds RGBA color. Positive point rotation is clockwise on screen. Initially uses point rotation. |
+| Polar | Circular polar sampling with rotation and outside-circle color. Zero angle starts at the top and advances clockwise; radius samples from source bottom towards source top. |
 | Square Polar | Polar sampling with radius normalized to the square boundary; rotation in degrees and out-of-bounds color. |
 | Soft Square Polar | Legacy reciprocal-distance mapping with rotation and power controls. |
-| Layer Cake | Two vertically mapped layers with cutoff, second-layer mirror/half-turn and half-width options. |
+| Layer Cake | Two vertically mapped layers with cutoff height, top-layer mirror/half-turn and half-width options. |
 | Quad Space | Four equal output quarters mapped between four sorted source dividers, wrapping the last interval. |
 | Variable Stretch | Piecewise quadratic/linear vertical stretch, cutoff and four vertical anchors; optional horizontal restriction, wrap-aware center, width and smooth blend. |
 | Rule of Thirds | Four editable P/Q/R/S points, eight crop-edge controls, the legacy quadrilateral mapping and gradient-controlled S splines. |
 
-All positions use top-left coordinates. Border/Crop's top means the lower numeric
-y bound (Java calls that bound bottom). Rule of Thirds labels crop edges by
-their screen position and x/y endpoint; P/Q/R/S must remain ordered inside a
-convex crop. Invalid or singular edits restore the last valid value and display
-the constraint. Stretch bounds avoid zero-size linear systems.
+Image sampling, mouse positions and exported rows use top-left coordinates.
+**Height controls retain the original application's convention: 0 at the bottom,
+1 at the top.** Variable Stretch's cutoff, high/low and highest/lowest, Layer
+Cake's cutoff, and Rule of Thirds' Y controls follow this rule. For example,
+cutoff 0.9 is 10% below the top. Dragging a height guide upward increases its
+number. Rule of Thirds' P/Q are the lower pair, R/S the upper pair; its top-edge
+controls are high Y values. The relevant panels explain this convention.
+
+Crop and Border already expose top-left rectangle bounds: top is a distance from
+the top, bottom a distance from the top to the lower edge. Those adapted bounds
+keep their existing meaning. Wrap and Quad Space only remap X; Circle Mask is
+vertically symmetric.
+
+The legacy renderer's `PictureType.getColor/setColor` reverse rows, and its JavaFX
+guides use screen Y = 1 − height. Each affected GLSL node converts top-left input
+to legacy Y-up coordinates and converts its source coordinate back afterwards.
+The same conversion is applied to guides and reversed for drags. This preserves
+upright images and the correct behavior of mixed transform stacks, instead of
+only moving the lines while leaving a reflected transform underneath.
+
+P/Q/R/S must remain ordered inside a convex crop. Invalid or singular edits
+restore the last valid value and display the constraint. Stretch bounds avoid
+zero-size linear systems.
 
 Masks accumulate colors from the last node backwards using premultiplied alpha,
 as `TransformResult.setRGBA` does. Opaque samples stop early; partially transparent
 layers continue sampling earlier nodes. Circle Mask retains Java's /256 RGB
 quantization and replacement alpha in its blend ring. Polar centers have explicit
 finite source coordinates; Soft Square Polar's exact center/edge singularities
-use the legacy wrapped-origin result instead of propagating NaNs.
+use the legacy wrapped-origin result instead of propagating NaNs. The polar
+centers sample the bottom source row (legacy radius zero).
 
 The preview always scales the complete result into a centered 1×1 square,
 including rectangular source images and cropped regions. Width and height are
@@ -153,13 +172,17 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 ```
 
-The 33 automated tests cover control-space geometry/drag constraints and execute
+The 42 automated tests cover control-space geometry/drag constraints and execute
 real GL shaders, including comparisons against test-only scalar translations of
 the executable Java formulas. They cover
 every node, non-default parameters, quarter-turn direction, skewed Rule of Thirds
 crops, both spline branches, alpha composition, inverse stack order, supersampling,
 repeated types, empty stacks, singular controls and resource/uniform counts.
 The independent CPU reference is never imported by application code.
+Nine screen-space orientation tests use independently specified top/bottom
+ramps, clockwise corner colors, polar cardinal positions, asymmetric crop/border
+bounds and Rule of Thirds anchors. These check the row-origin conversion around
+the formulas; formula-only comparisons previously shared the wrong input origin.
 
 The UI smoke test edits every numeric, boolean, preset and color control, adds and
 removes all types, checks slider/number switching and validation, exports PNG with
@@ -169,6 +192,7 @@ the ignored `.test-output/` directory. These tests passed on an NVIDIA RTX 4090 
 Windows. The overlay smoke test sends actual Qt mouse gestures for every supported
 handle type, verifies selected/whole-stack image comparison, resizing, Escape,
 selection changes, shader reuse, transfer counts and guide-free full-stack export.
+It checks upward-increasing height drags and a near-top stretch cutoff explicitly.
 Its explicit framebuffer captures are test-only. No Java runtime/Maven build was
 used for these checks.
 

@@ -1,7 +1,9 @@
 """Immutable control state, independent of Qt widgets and GL resources.
 
 Stacks run from source to output; inverse sampling visits them in reverse.
-All coordinates use the application's top-left unit square.
+Image coordinates use the application's top-left unit square. Legacy transforms
+with Y-up formulas retain height parameters (0 bottom, 1 top); adapters convert
+their input/output coordinates without reflecting the source or final image.
 """
 from dataclasses import dataclass
 from functools import cached_property
@@ -155,7 +157,7 @@ class RuleOfThirds(Parameters):
     ry: float = .7
     sx: float = .3
     sy: float = .7
-    # Java names retained for the formulas. Labels explicitly identify y=0/1.
+    # Java Y-up coordinates retained: P/Q below R/S; tl/tr are the top edge.
     tl: float = .8
     tr: float = .8
     bl: float = .2
@@ -209,20 +211,28 @@ PARAMETERS = {
     Polar: dict(rotate=number('Rotation (turns)'), color=color('Outside circle')),
     SquarePolar: dict(rotate=number('Rotation (degrees)', 0, 359), color=color('Out of bounds')),
     SoftSquarePolar: dict(rotate=number('Rotation (turns)'), power=number('Power', 1, 3)),
-    LayerCake: dict(cutoff=number('Cutoff', 1/6, 1/1.2), mirror=boolean('Mirror second layer'),
-                    half_turn=boolean('180° second layer'), half_width=boolean('Half width')),
+    LayerCake: dict(cutoff=number('Cutoff height', 1/6, 1/1.2), mirror=boolean('Mirror top layer'),
+                    half_turn=boolean('180° top layer'), half_width=boolean('Half width')),
     QuadSpace: {name: number(name.capitalize()) for name in ('one', 'two', 'three', 'four')},
     VariableStretch3: dict(cutoff=number('Cutoff'), highest=number('Highest', .001, .999),
         high=number('High'), low=number('Low'), lowest=number('Lowest', .001, .999),
         restrict_width=boolean('Restrict width'), center=number('Center', 0, .999),
         width=number('Width', 0, .5), blend=number('Blend', 0, .25)),
     RuleOfThirds: dict(gradient=number('Gradient ratio'),
-        **{name: number(name.upper()) for name in ('px','py','qx','qy','rx','ry','sx','sy')},
-        tl=number('Lower edge at x=0'), tr=number('Lower edge at x=1'),
-        bl=number('Upper edge at x=0'), br=number('Upper edge at x=1'),
-        lt=number('Left edge at y=1'), lb=number('Left edge at y=0'),
-        rt=number('Right edge at y=1'), rb=number('Right edge at y=0')),
+        **{name: number(name.upper() + (' (height)' if name.endswith('y') else ''))
+           for name in ('px','py','qx','qy','rx','ry','sx','sy')},
+        tl=number('Top edge at x=0'), tr=number('Top edge at x=1'),
+        bl=number('Bottom edge at x=0'), br=number('Bottom edge at x=1'),
+        lt=number('Left edge at top'), lb=number('Left edge at bottom'),
+        rt=number('Right edge at top'), rb=number('Right edge at bottom')),
 }
+
+# PictureType.getColor/setColor and JavaFX GrafittiImp reverse image rows. These
+# formulas must be conjugated by Y reflection at each node boundary. Crop/Border
+# already expose explicitly adapted top-left bounds; X-only and radial masks are
+# invariant under this conversion and keep their existing screen-space controls.
+Y_UP_TRANSFORMS = (Rotate, Polar, SquarePolar, SoftSquarePolar, LayerCake,
+                   VariableStretch3, RuleOfThirds)
 
 # Keep the first two entries stable for existing documents/tests and controls.
 TRANSFORM_TYPES = tuple(PARAMETERS)
