@@ -1,0 +1,17 @@
+{
+  "cases_compared": 16,
+  "pngs_compared": 38,
+  "data_differences": [
+    {
+      "path": "quadratic.overlap_selected[0]",
+      "first": 255,
+      "second": 0
+    },
+    {
+      "path": "quadratic.overlap_selected[2]",
+      "first": 0,
+      "second": 255
+    }
+  ],
+  "png_differences": []
+}

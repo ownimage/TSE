@@ -1,0 +1,260 @@
+Window: "Perception", App: java.exe.
+	0 window Perception Secondary Actions: Raise ID: JavaFX2
+		190 window Canny Edge Transform Secondary Actions: Raise ID: JavaFX372
+			191 title bar (settable, string) Value: Canny Edge Transform
+				192 menu bar System ID: MenuBar
+					193 menu item System
+				194 button Close
+			195 button OK ID: JavaFX373
+				196 text OK ID: JavaFX379
+			197 button Cancel ID: JavaFX380
+				198 text Cancel ID: JavaFX381
+			199 text Preview Size ID: JavaFX386
+				200 text Preview Size ID: JavaFX387
+			201 spinner 200 ID: JavaFX388
+				202 text field (edit) (settable, string) Value: 200 ID: JavaFX389
+					203 text 200 ID: JavaFX391
+				204 button increment ID: JavaFX394
+				205 button decrement ID: JavaFX396
+			256 image ID: JavaFX490
+			207 text (disabled) Preview Position X ID: JavaFX406
+				208 text (disabled) Preview Position X ID: JavaFX407
+			209 spinner (disabled) 0 ID: JavaFX408
+				210 text field (edit) (disabled, settable, string) Value: 0 ID: JavaFX409
+					211 text (disabled) 0 ID: JavaFX411
+				212 button (disabled) increment ID: JavaFX414
+				213 button (disabled) decrement ID: JavaFX416
+			214 text (disabled) Preview Position Y ID: JavaFX420
+				215 text (disabled) Preview Position Y ID: JavaFX421
+			216 spinner (disabled) 0 ID: JavaFX422
+				217 text field (edit) (disabled, settable, string) Value: 0 ID: JavaFX423
+					218 text (disabled) 0 ID: JavaFX425
+				219 button (disabled) increment ID: JavaFX428
+				220 button (disabled) decrement ID: JavaFX430
+			221 text Kernal Radius ID: JavaFX434
+				222 text Kernal Radius ID: JavaFX435
+			223 slider (settable, float) Value: 5.61 ID: JavaFX437
+				224 thumb ID: JavaFX439
+			225 text 5.61 ID: JavaFX440
+				226 text 5.61 ID: JavaFX441
+			227 button ID: JavaFX442
+				228 image ID: JavaFX443
+			229 text Low Threshold ID: JavaFX446
+				230 text Low Threshold ID: JavaFX447
+			231 slider (settable, float) Value: 1 ID: JavaFX449
+				232 thumb ID: JavaFX451
+			233 text 1.00 ID: JavaFX452
+				234 text 1.00 ID: JavaFX453
+			235 button ID: JavaFX454
+				236 image ID: JavaFX455
+			237 text High Threshold ID: JavaFX458
+				238 text High Threshold ID: JavaFX459
+			239 slider (settable, float) Value: 1 ID: JavaFX461
+				240 thumb ID: JavaFX463
+			241 text 1.00 ID: JavaFX464
+				242 text 1.00 ID: JavaFX465
+			243 button ID: JavaFX466
+				244 image ID: JavaFX467
+			245 text Gaussian Kernal Width ID: JavaFX470
+				246 text Gaussian Kernal Width ID: JavaFX471
+			247 spinner 13 ID: JavaFX472
+				248 text field (edit) (settable, string) Value: 13 ID: JavaFX473
+					249 text 13 ID: JavaFX475
+				250 button increment ID: JavaFX478
+				251 button decrement ID: JavaFX480
+			252 text Contrast Normalized ID: JavaFX484
+				253 text Contrast Normalized ID: JavaFX485
+			254 checkbox ID: JavaFX486
+				255 text ID: JavaFX487
+		1 title bar (settable, string) Value: Perception
+			2 menu bar System ID: MenuBar
+				3 menu item System
+			4 button Minimise
+			5 button Maximise
+			6 button Close
+		7 menu bar ID: JavaFX4
+			8 menu item File ID: JavaFX6
+				9 text File ID: JavaFX7
+					10 text File ID: JavaFX8
+			11 menu item Transform ID: JavaFX11
+				12 text Transform ID: JavaFX12
+					13 text Transform ID: JavaFX13
+			14 menu item Properties ID: JavaFX16
+				15 text Properties ID: JavaFX17
+					16 text Properties ID: JavaFX18
+			17 menu item Logging ID: JavaFX21
+				18 text Logging ID: JavaFX22
+					19 text Logging ID: JavaFX23
+		20 pane ID: JavaFX32
+			21 image ID: JavaFX36
+		22 button ID: JavaFX27
+			23 image ID: JavaFX41
+		24 button ID: JavaFX43
+			25 image ID: JavaFX44
+		26 button ID: JavaFX46
+			27 image ID: JavaFX47
+		28 button (disabled) ID: JavaFX49
+			29 image (disabled) ID: JavaFX50
+		30 pane ID: JavaFX52
+			31 group (title pane) Image Load ID: JavaFX56
+				32 text Image Load ID: JavaFX61
+			33 group (title pane) Output ID: JavaFX62
+				34 text Output ID: JavaFX67
+			35 group (title pane) Canny Edge ID: JavaFX68
+				36 text Use Transform ID: JavaFX74
+					37 text Use Transform ID: JavaFX75
+				38 checkbox ID: JavaFX76
+					39 text ID: JavaFX77
+				40 text (disabled) Width ID: JavaFX82
+					41 text (disabled) Width ID: JavaFX83
+				42 spinner (disabled) 1074 ID: JavaFX84
+					43 text field (edit) (disabled, settable, string) Value: 1074 ID: JavaFX85
+						44 text (disabled) 1074 ID: JavaFX87
+					45 button (disabled) increment ID: JavaFX90
+					46 button (disabled) decrement ID: JavaFX92
+				47 text (disabled) Height ID: JavaFX96
+					48 text (disabled) Height ID: JavaFX97
+				49 spinner (disabled) 1520 ID: JavaFX98
+					50 text field (edit) (disabled, settable, string) Value: 1520 ID: JavaFX99
+						51 text (disabled) 1520 ID: JavaFX101
+					52 button (disabled) increment ID: JavaFX104
+					53 button (disabled) decrement ID: JavaFX106
+				54 text (disabled) ID: JavaFX110
+					55 text (disabled) ID: JavaFX111
+				56 button (disabled) Generate Edges ID: JavaFX112
+					57 text (disabled) Generate Edges ID: JavaFX113
+				58 text (disabled) ID: JavaFX116
+					59 text (disabled) ID: JavaFX117
+				60 button (disabled) Edit Pixels ID: JavaFX118
+					61 text (disabled) Edit Pixels ID: JavaFX119
+				62 text White Fade ID: JavaFX122
+					63 text White Fade ID: JavaFX123
+				64 slider (settable, float) Value: 0 ID: JavaFX125
+					65 thumb ID: JavaFX127
+				66 text 0.00 ID: JavaFX128
+					67 text 0.00 ID: JavaFX129
+				68 button ID: JavaFX130
+					69 image ID: JavaFX131
+				70 text Line Tolerance ID: JavaFX134
+					71 text Line Tolerance ID: JavaFX135
+				72 slider (settable, float) Value: 1.2 ID: JavaFX137
+					73 thumb ID: JavaFX139
+				74 text 1.20 ID: JavaFX140
+					75 text 1.20 ID: JavaFX141
+				76 button ID: JavaFX142
+					77 image ID: JavaFX143
+				78 text Curve Preference ID: JavaFX146
+					79 text Curve Preference ID: JavaFX147
+				80 spinner 1.2 ID: JavaFX149
+					81 text field (edit) (settable, string) Value: 1.2 ID: JavaFX150
+						82 text 1.2 ID: JavaFX152
+					83 button increment ID: JavaFX155
+					84 button decrement ID: JavaFX157
+				85 button ID: JavaFX159
+					86 image ID: JavaFX160
+				87 text Show Pixels ID: JavaFX163
+					88 text Show Pixels ID: JavaFX164
+				89 checkbox ID: JavaFX165
+					90 text ID: JavaFX166
+				91 text Show Lines ID: JavaFX172
+					92 text Show Lines ID: JavaFX173
+				93 checkbox ID: JavaFX174
+					94 text ID: JavaFX175
+				95 text Line End Shape ID: JavaFX180
+					96 text Line End Shape ID: JavaFX181
+				97 combo box Value: Straight ID: JavaFX182
+					98 list ID: JavaFX185
+					99 text Straight ID: JavaFX190
+				100 text Line End Length Type ID: JavaFX193
+					101 text Line End Length Type ID: JavaFX194
+				102 combo box Value: Pixels ID: JavaFX195
+					103 list ID: JavaFX198
+					104 text Pixels ID: JavaFX203
+				105 text Length Pixels ID: JavaFX207
+					106 text Length Pixels ID: JavaFX208
+				107 spinner 50 ID: JavaFX209
+					108 text field (edit) (settable, string) Value: 50 ID: JavaFX210
+						109 text 50 ID: JavaFX212
+					110 button increment ID: JavaFX215
+					111 button decrement ID: JavaFX217
+				112 text Line End Thickness ID: JavaFX221
+					113 text Line End Thickness ID: JavaFX222
+				114 slider (settable, float) Value: 0.5 ID: JavaFX224
+					115 thumb ID: JavaFX226
+				116 text 0.50 ID: JavaFX227
+					117 text 0.50 ID: JavaFX228
+				118 button ID: JavaFX229
+					119 image ID: JavaFX230
+				120 text Line Color ID: JavaFX233
+					121 text Line Color ID: JavaFX234
+				122 text Black ID: JavaFX238
+					123 text Black ID: JavaFX241
+				124 text Line Opacity ID: JavaFX244
+					125 text Line Opacity ID: JavaFX245
+				126 slider (settable, float) Value: 1 ID: JavaFX247
+					127 thumb ID: JavaFX249
+				128 text 1.00 ID: JavaFX250
+					129 text 1.00 ID: JavaFX251
+				130 button ID: JavaFX252
+					131 image ID: JavaFX253
+				132 text Long Line Length ID: JavaFX256
+					133 text Long Line Length ID: JavaFX257
+				134 spinner 124 ID: JavaFX258
+					135 text field (edit) (settable, string) Value: 124 ID: JavaFX259
+						136 text 124 ID: JavaFX261
+					137 button increment ID: JavaFX264
+					138 button decrement ID: JavaFX266
+				139 text Long Line Thickness ID: JavaFX270
+					140 text Long Line Thickness ID: JavaFX271
+				141 slider (settable, float) Value: 3 ID: JavaFX273
+					142 thumb ID: JavaFX275
+				143 text 3.00 ID: JavaFX276
+					144 text 3.00 ID: JavaFX277
+				145 button ID: JavaFX278
+					146 image ID: JavaFX279
+				147 text Medium Line Length ID: JavaFX282
+					148 text Medium Line Length ID: JavaFX283
+				149 spinner 52 ID: JavaFX284
+					150 text field (edit) (settable, string) Value: 52 ID: JavaFX285
+						151 text 52 ID: JavaFX287
+					152 button increment ID: JavaFX290
+					153 button decrement ID: JavaFX292
+				154 text Medium Line Thickness ID: JavaFX296
+					155 text Medium Line Thickness ID: JavaFX297
+				156 slider (settable, float) Value: 2 ID: JavaFX299
+					157 thumb ID: JavaFX301
+				158 text 2.00 ID: JavaFX302
+					159 text 2.00 ID: JavaFX303
+				160 button ID: JavaFX304
+					161 image ID: JavaFX305
+				162 text Short Line Length ID: JavaFX308
+					163 text Short Line Length ID: JavaFX309
+				164 spinner 23 ID: JavaFX310
+					165 text field (edit) (settable, string) Value: 23 ID: JavaFX311
+						166 text 23 ID: JavaFX313
+					167 button increment ID: JavaFX316
+					168 button decrement ID: JavaFX318
+				169 text Short Line Thickness ID: JavaFX322
+					170 text Short Line Thickness ID: JavaFX323
+				171 slider (settable, float) Value: 1 ID: JavaFX325
+					172 thumb ID: JavaFX327
+				173 text 1.00 ID: JavaFX328
+					174 text 1.00 ID: JavaFX329
+				175 button ID: JavaFX330
+					176 image ID: JavaFX331
+				177 text Equalize ID: JavaFX334
+					178 text Equalize ID: JavaFX335
+				179 combo box Value: 25/25/25/25 ID: JavaFX336
+					180 list ID: JavaFX339
+					181 text 25/25/25/25 ID: JavaFX344
+				182 text Show Shadow ID: JavaFX347
+					183 text Show Shadow ID: JavaFX348
+				184 checkbox ID: JavaFX349
+					185 text ID: JavaFX350
+				186 text Canny Edge ID: JavaFX361
+		187 pane ID: JavaFX362
+			189 image ID: JavaFX369
+
+Document text: ```
+23
+```

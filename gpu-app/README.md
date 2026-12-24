@@ -3,6 +3,10 @@
 A clean PySide6 application with GLSL rendering. The Java application remains in
 the parent project; this app does not call its renderers.
 
+CannyEdge planning and behavior capture are in the
+[milestone 0 review package](docs/canny/README.md). It includes original Java
+baselines and a test-only exporter; CannyEdge is not yet available in this app.
+
 ## Run on Windows
 
 Requires Python 3.14 (the version tested here), a hardware OpenGL 3.3 driver and a
