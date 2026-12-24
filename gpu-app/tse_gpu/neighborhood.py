@@ -1,9 +1,9 @@
-"""Context-owned Canny input/luminance/convolution stages, independent of Qt.
+"""Context-owned neighborhood resources and bounded GPU jobs, independent of Qt.
 
 No image pixels are processed in Python. Jobs submit bounded GPU tiles and only
-publish after a zero-timeout completion check. This is step 1, not an edge detector.
+publish after a zero-timeout completion check. Raster Canny extends these jobs.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import math
 import struct
@@ -68,12 +68,26 @@ class StageCounters:
     peak_bytes: int = 0
     kernel_upload_bytes: int = 0
     shader_builds: int = 0
+    histogram_clear_runs: int = 0
+    histogram_runs: int = 0
+    contrast_table_runs: int = 0
+    normalization_runs: int = 0
+    gradient_runs: int = 0
+    suppression_runs: int = 0
+    classification_runs: int = 0
+    components_init_runs: int = 0
+    connectivity_runs: int = 0
+    strong_components_runs: int = 0
+    edges_runs: int = 0
+    connectivity_rounds: int = 0
+    status_reads: int = 0
+    status_read_bytes: int = 0
 
 
 class _Plane:
     def __init__(self, owner, size, components, dtype):
         self.owner, self.refs = owner, 1
-        self.bytes = math.prod(size) * components * (4 if dtype == 'f4' else 1)
+        self.bytes = math.prod(size) * components * (1 if dtype in ('f1','u1','i1') else 4)
         self.texture = owner.ctx.texture(size, components, dtype=dtype)
         owner._account(self.bytes)
 
@@ -96,17 +110,26 @@ class NeighborhoodResult:
     planes: dict
     revisions: dict
     valid: bool = True
+    stage_keys: dict = field(default_factory=dict)
+    buffers: dict = field(default_factory=dict)
 
     def texture(self, stage):
         if not self.valid:
             raise RuntimeError('Neighborhood result was released or invalidated.')
         return self.planes[stage].texture
 
+    def buffer(self, stage):
+        if not self.valid:
+            raise RuntimeError('Neighborhood result was released or invalidated.')
+        return self.buffers[stage].buffer
+
     def release(self):
         if self.valid:
             self.valid = False
             for plane in self.planes.values():
                 plane.release()
+            for buffer in self.buffers.values():
+                buffer.release()
 
 
 @dataclass
@@ -117,6 +140,7 @@ class _Entry:
 
 
 class NeighborhoodJob:
+    stages = ('input', 'luminance', 'convolution')
     def __init__(self, owner, node_id, generation, prefix, settings, input_key, key, reuse):
         self.owner, self.node_id, self.generation = owner, node_id, generation
         self.prefix, self.settings, self.input_key, self.key = prefix, settings, input_key, key
@@ -126,6 +150,7 @@ class NeighborhoodJob:
         self.input_fbo, self.kernel, self.kernel_bytes = None, None, 0
         self.submitted = False
         self.weights = gaussian_weights(settings.radius, settings.kernel_width)
+        self.stage_keys, self.buffers = {}, {}
         try:
             for name, plane in reuse.items():
                 self.planes[name] = plane.retain()
@@ -146,8 +171,11 @@ class NeighborhoodJob:
 
     @property
     def progress(self):
-        completed = sum(name in self.done for name in ('input', 'luminance', 'convolution'))
-        return min(1., (completed + self.tile_index / self.tile_count) / 3)
+        return min(1., (sum(name in self.done for name in self.stages) + self.tile_index / self.tile_count) / len(self.stages))
+
+    @property
+    def stage_name(self):
+        return self.stages[self.stage] if self.stage < len(self.stages) else self.status
 
     @property
     def tile_count(self):
@@ -175,9 +203,9 @@ class NeighborhoodJob:
             self.planes.clear()
 
     def _submit(self):
-        while self.stage < 3 and ('input', 'luminance', 'convolution')[self.stage] in self.done:
+        while self.stage < len(self.stages) and self.stages[self.stage] in self.done:
             self.stage += 1
-        if self.stage == 3:
+        if self.stage == len(self.stages):
             self.fence = self.owner.gl.fence()
             self.status = 'waiting'
             return False
@@ -185,13 +213,22 @@ class NeighborhoodJob:
         columns = (w+255)//256
         x, y = (self.tile_index % columns)*256, (self.tile_index // columns)*256
         extent = min(256, w-x), min(256, h-y)
-        ctx = self.owner.ctx
         self.submitted = True
-        if self.stage == 0:
+        self._dispatch(self.stages[self.stage], x, y, extent)
+        self._barrier()
+        self.owner.counters.dispatches += 1
+        self.tile_index += 1
+        if self.tile_index == self.tile_count:
+            self._finish_stage()
+        return True
+
+    def _dispatch(self, name, x, y, extent):
+        if name == 'input':
+            w,h = self.settings.size
             self.owner.renderer.draw(self.input_fbo, (w,h), self.prefix, self.settings.samples,
                                      viewport=(x,y,*extent), sample_origin=(0,0))
         else:
-            if self.stage == 1:
+            if name == 'luminance':
                 program = self.owner.luminance
                 self.planes['input'].texture.use(0)
                 self.planes['luminance'].texture.bind_to_image(0, read=False)
@@ -204,20 +241,20 @@ class NeighborhoodJob:
                 program['kernel_count'].value = len(self.weights)
             program['tile_origin'].value, program['tile_extent'].value = (x,y), extent
             program.run((extent[0]+7)//8, (extent[1]+7)//8)
-        # Image stores feed later texture fetches, with no CPU visibility needed.
-        ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT | moderngl.TEXTURE_FETCH_BARRIER_BIT)
-        self.owner.counters.dispatches += 1
-        self.tile_index += 1
-        if self.tile_index == self.tile_count:
-            name = ('input', 'luminance', 'convolution')[self.stage]
-            counter = name+'_runs'
-            value = getattr(self.owner.counters, counter) + 1
-            setattr(self.owner.counters, counter, value)
-            self.revisions[name] = value
-            self.done.add(name)
-            self.tile_index = 0
-            self.stage += 1
-        return True
+
+    def _barrier(self):
+        self.owner.ctx.memory_barrier(moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT |
+            moderngl.TEXTURE_FETCH_BARRIER_BIT | moderngl.SHADER_STORAGE_BARRIER_BIT)
+
+    def _finish_stage(self):
+        name = self.stages[self.stage]
+        counter = name+'_runs'
+        value = getattr(self.owner.counters, counter) + 1
+        setattr(self.owner.counters, counter, value)
+        self.revisions[name] = value
+        self.done.add(name)
+        self.tile_index = 0
+        self.stage += 1
 
 
 class NeighborhoodStages:
@@ -231,6 +268,7 @@ class NeighborhoodStages:
         self.entries, self.retired = {}, []
         self.generation = 0
         self.closed = False
+        self.canny_programs = {}
         shaders = Path(__file__).with_name('shaders')
         self.luminance = self.ctx.compute_shader((shaders/'canny_luminance.glsl').read_text())
         try:
@@ -261,7 +299,12 @@ class NeighborhoodStages:
         prefix = tuple(node for node in prefix if node.enabled)
         values = tuple((type(node), tuple(uniforms(node).items())) for node in prefix)
         input_key = self.renderer.source_generation, settings.size, settings.samples, values
-        key = input_key, f32(settings.radius), settings.kernel_width
+        from .raster_canny import CannySettings, CannyRasterJob, plan
+        stage_keys, groups, specifications, scratch_bytes, key = plan(settings, input_key)
+        raster = isinstance(settings, CannySettings)
+        if raster:
+            CannyRasterJob.check_support(self, settings)
+            self._ensure_canny()
         entry = self.entries.setdefault(node_id, _Entry())
         if entry.pending and entry.pending.key == key:
             return entry.pending
@@ -271,27 +314,50 @@ class NeighborhoodStages:
             self.counters.cache_hits += 1
             return entry.completed
         self._reap()
-        reuse, revisions = {}, {}
-        if entry.result and entry.result.input_key == input_key:
-            reuse = {k: entry.result.planes[k] for k in ('input', 'luminance')}
-            revisions = {k: entry.result.revisions[k] for k in ('input', 'luminance')}
+        reuse, revisions, reused_groups = {}, {}, set()
         previous = entry.pending
-        if previous and previous.input_key == input_key:
-            for name in ('input', 'luminance'):
-                if name in previous.done:
-                    reuse[name], revisions[name] = previous.planes[name], previous.revisions[name]
-        required = math.prod(settings.size) * (16-4*len(reuse)) + 64
+        for source in (entry.result, previous):
+            if not source:
+                continue
+            resources = dict(source.planes, **source.buffers)
+            for name, group in groups.items():
+                if name == 'edges' or name not in resources:
+                    continue
+                if (source.stage_keys.get(group) == stage_keys[group]
+                        and (not isinstance(source, NeighborhoodJob) or group in source.done)):
+                    reuse[name], revisions[group] = resources[name], source.revisions[group]
+                    reused_groups.add(group)
+        required = sum(size for name,size in specifications.items() if name not in reuse)+scratch_bytes
         # Account for in-flight retired resources too; a small poll never waits.
         if self.counters.allocated_bytes + required > self.memory_budget:
             raise ValueError('Neighborhood memory budget exceeded; reduce working dimensions or release another drawing cache.')
         # Retain reusable intermediates before retiring the previous job.
-        job = NeighborhoodJob(self, node_id, self.generation+1, prefix, settings, input_key, key, reuse)
+        factory = CannyRasterJob if raster else NeighborhoodJob
+        job = factory(self, node_id, self.generation+1, prefix, settings, input_key, key, reuse)
         self.generation += 1
         job.revisions.update(revisions)
+        job.stage_keys = stage_keys
+        job.done.update(reused_groups)
+        if 'contrast_table' in reused_groups:
+            job.done.update(('histogram_clear','histogram'))
         if previous:
             self.cancel(previous)
         entry.pending = job
         return job
+
+    def _ensure_canny(self):
+        if self.canny_programs:
+            return
+        shaders = Path(__file__).with_name('shaders')
+        try:
+            for name in ('histogram','contrast_table','normalize','gradient','suppression','classify','components'):
+                self.canny_programs[name] = self.ctx.compute_shader((shaders/f'canny_{name}.glsl').read_text())
+                self.counters.shader_builds += 1
+        except Exception:
+            for program in self.canny_programs.values():
+                program.release()
+            self.canny_programs.clear()
+            raise
 
     def cancel(self, job):
         if job.owner is not self:
@@ -335,13 +401,15 @@ class NeighborhoodStages:
             while jobs and used < max_batches:
                 job = jobs.pop(0)
                 if job.status == 'pending':
-                    used += int(job._submit())
-                    if job.status == 'pending':
+                    submitted = job._submit()
+                    used += int(submitted)
+                    if job.status == 'pending' and submitted:
                         jobs.append(job)
                 if job.status == 'waiting' and self.gl.ready(job.fence):
                     entry = self.entries[job.node_id]
                     if entry.pending is job:  # stale/cancelled generations cannot publish
                         result = NeighborhoodResult(job.settings, job.input_key, job.key, job.planes, dict(job.revisions))
+                        result.stage_keys, result.buffers = dict(job.stage_keys), job.buffers
                         if entry.result:
                             entry.result.release()
                         entry.result, entry.pending = result, None
@@ -378,4 +446,6 @@ class NeighborhoodStages:
             self.retired.clear()
             self.convolution.release()
             self.luminance.release()
+            for program in self.canny_programs.values():
+                program.release()
             self.closed = True

@@ -10,6 +10,9 @@ void main() {
     ivec2 p = tile_origin + local;
     // Working FBO rows use Java Y-up; sampling already handled source orientation.
     vec3 rgb = floor(texelFetch(input_image, p, 0).rgb * 255.0 + 0.5);
-    float value = floor(dot(rgb, vec3(0.299, 0.587, 0.114)) + 0.5);
+    // Java evaluates three float products and left-associated sums. A dot/FMA
+    // can round a half-integer on the other side of Math.round's boundary.
+    precise float weighted = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+    float value = floor(weighted + 0.5);
     imageStore(luminance, p, vec4(value));
 }

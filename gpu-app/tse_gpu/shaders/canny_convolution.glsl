@@ -12,7 +12,7 @@ void main() {
     if (any(greaterThanEqual(local, tile_extent))) return;
     ivec2 p = tile_origin + local;
     ivec2 size = textureSize(luminance, 0);
-    vec2 value = vec2(0);
+    precise vec2 value = vec2(0);
     // Exact legacy border exclusion and independent X/Y Gaussian convolutions.
     if (all(greaterThanEqual(p, ivec2(kernel_count-1))) &&
         all(lessThan(p, size-ivec2(kernel_count-1)))) {

@@ -140,8 +140,8 @@ References checked during the initial rewrite:
     Add abstractions only when an implemented second feature needs them.
 
 Suggested next milestones: implement cache ownership/invalidation at the first
-real neighborhood stage; implement GPU raster Canny; then GPU chains/curves and
-style rendering. Add document persistence once the new transform model is stable.
+real neighborhood stage and GPU raster Canny (now completed); then GPU chains/curves
+and style rendering. Add document persistence once the new transform model is stable.
 
 Step 1 of `gpu-app/docs/canny-edge-plan.md` is now implemented internally in
 `tse_gpu/neighborhood.py`, `gl_compute.py` and the two `canny_*.glsl` compute shaders.
@@ -160,6 +160,31 @@ Actual format, image, SSBO and dispatch limits gate compute. There is no CPU fal
 See `gpu-app/docs/canny/step-1.md` for measured memory/timing and the untested smaller
 Intel UHD 620 Windows/Linux validation target. Run `tests.smoke_neighborhood` in
 addition to existing suites when changing this ownership/dispatch path.
+
+Step 2 adds `tse_gpu/raster_canny.py` and complete GPU raster Canny: Java luminance
+rounding, optional histogram/remap, Gaussian derivatives, interpolated NMS, threshold
+classification and full eight-neighbor hysteresis to convergence. Atomic monotone
+root hooking/compression uses fixed per-pixel SSBO records, bounded tiles and root
+walks, nonblocking fences, and a four-byte changed-flag read per complete round.
+No pixel maps are read back by generation/preview. A round guard fails without
+publishing partial connectivity. Zero magnitude remains background even at zero
+thresholds; histogram products avoid Java's signed overflow. Threshold edits reuse
+blur/gradient/suppression; normalization and radius edits invalidate only dependents.
+Cancellation/failure retains accepted data. Extra RG32F/R32UI/SSBO limits are checked.
+`python -m tse_gpu.canny_diagnostics [image]` runs an internal Qt workbench for every
+raster/histogram stage, progress and Cancel. Region controls display a crop of the
+full-grid result; neighborhoods and connectivity always include the whole grid.
+The 256 MiB budget includes accepted/pending/retired work. Full retained stages cost
+40N+2048 bytes; initial generation 48N+2192; threshold replacement 56N+2192; Gaussian
+replacement 76N+2192; complete upstream replacement 88N+4240. At 2048² initial and
+threshold-only generation fit, but Gaussian/upstream replacements exceed the budget.
+See `gpu-app/docs/canny/step-2.md` and its benchmark capture. Run the 73-test suite
+and all four smoke tests, including `tests.smoke_canny`. Windows RTX 4090 passed;
+smaller Intel UHD 620 and Linux remain untested. Graph cleanup, ordered chains,
+Bézier fitting, styling, editing and persistence are later work; no Canny picker
+node is exposed yet. Original Java sources/dependencies/milestone 0 fixtures remain
+unchanged. A separate `canny-raster-solid.json` fixture captures the demonstrated
+28 corner-border candidates on bright 83x71 solids; preserve these legacy bounds.
 
 ## Implemented GPU features and verification
 
@@ -238,7 +263,8 @@ edits invalidate this preparation (the Java cache could retain stale anchors).
 Invalid/collapsed crop geometry and singular stretch bounds are rejected by the
 model/UI. Parameter edits never rebuild shaders; changed small geometry vectors
 are written only when needed.
-Woodcut and CannyEdge remain deferred at the user's request. Project persistence
+Woodcut and CannyEdge's graph/curves/editor integration remain deferred. Raster
+Canny is implemented internally as described above. Project persistence
 is not implemented. Do not describe this as a
 complete port of the entire Java application's UI/features.
 

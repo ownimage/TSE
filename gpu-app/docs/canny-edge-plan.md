@@ -1,8 +1,8 @@
 # CannyEdge implementation plan
 
-Status: step 0 captured; step 1 neighborhood/resource implementation is complete.
-See [step 1 results and memory review](canny/step-1.md). Full raster Canny begins
-at step 2 and is not implemented by step 1.
+Status: steps 0–2 are implemented. See [step 1 results and memory review](canny/step-1.md)
+and [step 2 GPU raster Canny results](canny/step-2.md). Graph/chain extraction,
+Bézier fitting, styling, editing, and persistence remain subsequent milestones.
 See the [milestone 0 review package](canny/README.md) for executable fixtures,
 baseline images, control/editor contracts, and discrepancies requiring review.
 The Java application remains the behavior reference and stays intact.

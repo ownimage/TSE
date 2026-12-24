@@ -46,6 +46,7 @@ class Preview(QOpenGLWidget):
         self.renderer = None
         self.transforms = ()
         self.display_transforms = None
+        self.canny_diagnostic = None
         self.overlay = OverlayCanvas(self)
         self.setMinimumSize(320, 240)
 
@@ -132,8 +133,14 @@ class Preview(QOpenGLWidget):
             side = max(1, min(width, height))
             left,bottom = (width-side)//2,(height-side)//2
             stack = self.transforms if self.display_transforms is None else self.display_transforms
-            self.renderer.draw(target, (side, side), stack, checker=True,
-                viewport=(left,bottom,side,side))
+            diagnostic=self.canny_diagnostic
+            if diagnostic and diagnostic[0].valid:
+                result,stage,region=diagnostic
+                self.renderer.draw_canny_stage(target,(side,side),result,stage,region,
+                                               viewport=(left,bottom,side,side))
+            else:
+                self.renderer.draw(target, (side, side), stack, checker=True,
+                    viewport=(left,bottom,side,side))
             sx,sy = self.width()/width,self.height()/height
             self.overlay.set_image_rect(QRectF(left*sx,(height-bottom-side)*sy,side*sx,side*sy))
         # Borrowed Qt FBO wrappers must not be released (Qt owns the GL resource).

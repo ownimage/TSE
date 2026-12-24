@@ -1,8 +1,9 @@
 # CannyEdge milestone 0 — review package
 
-The behavior capture is complete. No Canny implementation has been added to the
-Python application, and the Java application sources are unchanged. Decisions
-below remain for review before GPU implementation.
+This package records the completed milestone 0 behavior capture; the Java
+application sources remain unchanged. Subsequent implementation results are in
+[step 1](step-1.md) and [step 2](step-2.md). The decisions below identify the
+compatibility questions for each implementation milestone.
 
 Start with the [control/editor contract](contract.md), the [captured defaults](controls.md),
 and the [fixture format and reproduction commands](../../tests/fixtures/canny/README.md).

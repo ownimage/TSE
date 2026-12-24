@@ -6,8 +6,10 @@ the parent project; this app does not call its renderers.
 CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
 baselines and a test-only exporter; CannyEdge is not yet available in this app.
-Step 1 now implements internal GPU input/luminance/Gaussian stages and their
-resource lifecycle. See the [implementation and memory review](docs/canny/step-1.md).
+Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
+cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
+The internal stage viewer runs with
+`python -m tse_gpu.canny_diagnostics path/to/image.png` (OpenGL 4.3 required).
 
 ## Run on Windows
 
@@ -185,6 +187,7 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_ui
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 .\.venv\Scripts\python.exe -m tests.smoke_neighborhood
+.\.venv\Scripts\python.exe -m tests.smoke_canny
 ```
 
 The existing transform tests cover control-space geometry/drag constraints and execute
@@ -216,19 +219,25 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 62 tests, including eight captured Canny contract tests and
-nine real-GL neighborhood tests. `smoke_neighborhood` checks the Qt 4.3 context,
+The full suite now has 73 tests, including eight captured Canny contract tests,
+nine real-GL neighborhood tests, and eleven raster Canny tests. `smoke_neighborhood` checks the Qt 4.3 context,
 asynchronous tile scheduling, cache reuse, cancellation, FBO restoration and cleanup.
 Its explicit texture reads are test-only. See the step 1 report for benchmark and
-smaller-device validation instructions.
+smaller-device validation instructions. `smoke_canny` checks the internal viewer,
+every diagnostic stage, coalesced edits, cache reuse, region display, cancellation
+during connectivity, and cleanup. The step 2 report records full-raster benchmarks
+and replacement-memory limits.
 
 ## Current scope
 
 All registered legacy transforms except Woodcut and CannyEdge have an implemented
-GPU equivalent; Output's functionality lives in the output panel. Canny raster
-input/luminance/Gaussian processing is implemented internally with cached GPU
-resources, bounded dispatch, cancellation, and OpenGL 4.3 capability checks.
-The rest of detection, chain/segment/vector editing and styling, Woodcut and project
+GPU equivalent; Output's functionality lives in the output panel. Complete Canny
+raster detection is implemented internally, including optional histogram/remap,
+Gaussian derivatives, interpolated suppression, and hysteresis to convergence.
+It has cached GPU resources, bounded dispatch, cancellation, diagnostics, and
+OpenGL 4.3 capability checks. The 256 MiB payload budget includes accepted results
+and replacement drafts; 2048² Gaussian/upstream replacements exceed it.
+Graph/chain/segment/vector editing and styling, Woodcut and project
 persistence are later work. The preview prefers a 4.3 context where available;
 existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.

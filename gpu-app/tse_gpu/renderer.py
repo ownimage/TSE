@@ -1,6 +1,7 @@
 """GL resources owned by one current context; no Qt or CPU pixel transforms."""
 from pathlib import Path
 from collections import OrderedDict
+import math
 import moderngl
 
 from .transforms import TRANSFORM_TYPES
@@ -29,6 +30,7 @@ class Renderer:
         self.source_generation = 0
         self._compute = None
         self._neighborhood = None
+        self._diagnostic = None
         self._prepare_stack(())
 
     def _compute_support(self):
@@ -152,7 +154,54 @@ class Renderer:
         finally:
             texture.release()
 
+    def draw_canny_stage(self,target,size,result,stage='edges',region=(0.,0.,1.,1.),viewport=None):
+        """Internal GPU view of an accepted full-grid stage; no image readback.
+
+        Region is a top-left display crop of already computed full-map data.
+        It never runs a cropped detector with missing neighborhoods/connectivity.
+        """
+        if len(region)!=4 or not (0<=region[0]<region[2]<=1 and 0<=region[1]<region[3]<=1):
+            raise ValueError('Diagnostic region must be positive bounds in the unit square.')
+        modes={'input':0,'luminance':1,'normalized_luminance':1,'convolution_x':1,'convolution_y':1,
+               'gradient_x':2,'gradient_y':3,'gradient':4,'magnitude':5,'classification':6,'edges':7,
+               'histogram':8,'contrast_table':9}
+        if stage not in modes:
+            raise ValueError('Unknown Canny diagnostic stage.')
+        mode=modes[stage]
+        texture=result.texture('gradient' if stage.startswith('gradient') else stage) if mode<8 else None
+        if self._diagnostic is None:
+            shaders=Path(__file__).with_name('shaders')
+            program=self.ctx.program(vertex_shader=self._vertex_shader,
+                                     fragment_shader=(shaders/'canny_diagnostic.frag').read_text())
+            try:vao=self.ctx.vertex_array(program,[])
+            except Exception:
+                program.release();raise
+            program['stage_float'].value=0;program['stage_uint'].value=1
+            self._diagnostic=program,vao
+        program,vao=self._diagnostic
+        target.use();self.ctx.viewport=viewport or (0,0,*size)
+        self.ctx.disable(moderngl.BLEND|moderngl.DEPTH_TEST|moderngl.CULL_FACE)
+        self.texture.use(0)
+        result.texture('edges').use(1)
+        result.buffer('histogram').bind_to_storage_buffer(0)
+        if texture:texture.use(1 if mode>=6 else 0)
+        gain=1.
+        if mode==1:
+            gain=1/255
+            if stage.startswith('convolution'):
+                from .neighborhood import gaussian_weights
+                weights=gaussian_weights(result.settings.radius,result.settings.kernel_width)
+                gain/=weights[0]+2*sum(weights[1:])
+        program['gain'].value=gain;program['mode'].value=mode
+        program['pixel_count'].value=math.prod(result.settings.size)
+        program['output_size'].value=size;program['viewport_origin'].value=self.ctx.viewport[:2]
+        program['region'].value=(region[0],1-region[3],region[2],1-region[1])
+        vao.render(mode=moderngl.TRIANGLES,vertices=3)
+
     def release(self):
+        if self._diagnostic:
+            program,vao=self._diagnostic
+            vao.release();program.release();self._diagnostic=None
         if self._neighborhood:
             self._neighborhood.release()
         if self.texture is not None:
