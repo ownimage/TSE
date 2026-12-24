@@ -11,7 +11,7 @@ out vec4 color;
 void main() {
     vec2 f=(gl_FragCoord.xy-viewport_origin)/output_size;
     vec2 uv=mix(region.xy,region.zw,f);
-    if (mode>=8) {
+    if (mode==8 || mode==9) {
         uint bin=uint(clamp(floor(uv.x*256),0,255));
         float value=mode==8?log2(1+float(bins[bin]))/log2(1+pixel_count):float(remap[bin])/255;
         float gray=mode==8?(uv.y<=value?1.0:0.0):(abs(uv.y-value)<.004?1.0:0.0);
@@ -20,6 +20,15 @@ void main() {
     if (mode>=6) {
         ivec2 size=textureSize(stage_uint,0);
         uint value=texelFetch(stage_uint,clamp(ivec2(uv*size),ivec2(0),size-1),0).r;
+        if (mode>=10) {
+            vec3 c=vec3(0);
+            if (mode==10) c=(value&2u)!=0u?((value&4u)!=0u?vec3(0,.75,1):((value&8u)!=0u?vec3(1,.7,.1):vec3(1,.18,.08))):((value&1u)!=0u?vec3(.15,.9,.45):vec3(0));
+            else if (value!=0xffffffffu) {
+                uint h=(value+1u)*1664525u+1013904223u;h^=h>>16u;h*=2246822519u;
+                c=.25+.75*vec3(h&255u,(h>>8u)&255u,(h>>16u)&255u)/255;
+            }
+            color=vec4(c,1);return;
+        }
         vec3 c=mode==6?(value==2u?vec3(0,1,0):vec3(value==1u?.4:0.0)):vec3(value==0u?0.0:1.0);
         color=vec4(c,1); return;
     }

@@ -30,6 +30,7 @@ class Renderer:
         self.source_generation = 0
         self._compute = None
         self._neighborhood = None
+        self._pixel_graphs = None
         self._diagnostic = None
         self._prepare_stack(())
 
@@ -49,6 +50,13 @@ class Renderer:
             from .neighborhood import NeighborhoodStages
             self._neighborhood = NeighborhoodStages(self)
         return self._neighborhood
+
+    @property
+    def pixel_graphs(self):
+        if self._pixel_graphs is None:
+            from .pixel_graph import PixelGraphs
+            self._pixel_graphs=PixelGraphs(self)
+        return self._pixel_graphs
 
     def _prepare_stack(self, transforms):
         topology = tuple(type(node) for node in transforms)
@@ -99,6 +107,8 @@ class Renderer:
         if len(rgba) != size[0] * size[1] * 4:
             raise ValueError('Expected tightly packed RGBA8 data.')
         replacement = self.ctx.texture(size, 4, rgba, alignment=1)
+        if self._pixel_graphs:
+            self._pixel_graphs.invalidate_source()
         if self._neighborhood:
             self._neighborhood.invalidate_source()
         if self.texture is not None:
@@ -164,11 +174,12 @@ class Renderer:
             raise ValueError('Diagnostic region must be positive bounds in the unit square.')
         modes={'input':0,'luminance':1,'normalized_luminance':1,'convolution_x':1,'convolution_y':1,
                'gradient_x':2,'gradient_y':3,'gradient':4,'magnitude':5,'classification':6,'edges':7,
-               'histogram':8,'contrast_table':9}
+               'histogram':8,'contrast_table':9,'constructed':10,'thin':10,'nodes':10,
+               'bridges':10,'bristles':10,'cleaned':10,'graph':10,'chains':11,'components':12}
         if stage not in modes:
             raise ValueError('Unknown Canny diagnostic stage.')
         mode=modes[stage]
-        texture=result.texture('gradient' if stage.startswith('gradient') else stage) if mode<8 else None
+        texture=result.texture('gradient' if stage.startswith('gradient') else 'chain_ids' if stage=='chains' else stage) if mode not in (8,9) else None
         if self._diagnostic is None:
             shaders=Path(__file__).with_name('shaders')
             program=self.ctx.program(vertex_shader=self._vertex_shader,
@@ -202,6 +213,8 @@ class Renderer:
         if self._diagnostic:
             program,vao=self._diagnostic
             vao.release();program.release();self._diagnostic=None
+        if self._pixel_graphs:
+            self._pixel_graphs.release()
         if self._neighborhood:
             self._neighborhood.release()
         if self.texture is not None:

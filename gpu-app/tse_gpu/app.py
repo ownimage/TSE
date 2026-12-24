@@ -108,6 +108,15 @@ class Preview(QOpenGLWidget):
             self.doneCurrent()
         self.update()
 
+    def request_pixel_graph(self,node_id,prefix,settings):
+        if self.renderer is None:raise RuntimeError('GPU unavailable.')
+        self.makeCurrent()
+        try:
+            self.renderer.ctx.detect_framebuffer(self.defaultFramebufferObject()).use()
+            job=self.renderer.pixel_graphs.request(node_id,prefix,settings)
+        finally:self.doneCurrent()
+        self.update();return job
+
     def paintGL(self):
         if not self.renderer:
             return
@@ -117,13 +126,20 @@ class Preview(QOpenGLWidget):
         target.use()
         target.clear(0.10, 0.11, 0.13, 1)
         stages = self.renderer._neighborhood
+        used=0
         if stages and stages.busy:
             try:
-                stages.advance(target, max_batches=2)
+                used=stages.advance(target, max_batches=2)
             except Exception as exc:
                 self.neighborhood_failed.emit(str(exc))
             if stages.busy:
                 self.update()
+        graphs=self.renderer._pixel_graphs
+        if graphs and graphs.busy:
+            try:
+                if used<2:graphs.advance(target,max_batches=2-used)
+            except Exception as exc:self.neighborhood_failed.emit(str(exc))
+            if graphs.busy:self.update()
         if self.renderer.texture:
             # Use Qt's actual attachment size. Python's round() differs from
             # Qt's rounding at fractional device scales (e.g. 699×1.5 pixels).
@@ -190,6 +206,11 @@ class Window(QMainWindow):
         self.transform_stack.changed.connect(self.change_transforms)
         self.preview.transforms = self.transform_stack.nodes
         stack.addWidget(self.transform_stack)
+        self.generate_edges_button=QPushButton('Generate Edges…')
+        self.generate_edges_button.setEnabled(False)
+        self.generate_edges_button.clicked.connect(self.generate_edges)
+        stack.addWidget(self.generate_edges_button)
+        self.edge_dialog=None
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
@@ -262,6 +283,7 @@ class Window(QMainWindow):
         self.preview_tabs = QTabBar()
         self.preview_tabs.addTab('Before')
         self.preview_tabs.addTab('After')
+        self.preview_tabs.addTab('Edges')
         self.preview_tabs.setCurrentIndex(1)
         comparison.addWidget(self.preview_tabs)
         self.comparison_label = QLabel()
@@ -284,6 +306,10 @@ class Window(QMainWindow):
             action.setShortcut(shortcut)
             action.triggered.connect(callback)
             self.menuBar().addAction(action)
+        self.generate_edges_action=QAction('Generate Edges…',self)
+        self.generate_edges_action.setShortcut('Ctrl+E');self.generate_edges_action.setEnabled(False)
+        self.generate_edges_action.triggered.connect(self.generate_edges)
+        self.menuBar().addAction(self.generate_edges_action)
 
     def gpu_error(self, message):
         self.save_button.setEnabled(False)
@@ -291,9 +317,35 @@ class Window(QMainWindow):
 
     def change_transforms(self, nodes):
         self.preview.transforms = nodes
+        if self.edge_dialog:
+            self.edge_dialog.upstream_changed()
         self.update_comparison()
 
+    def generate_edges(self):
+        if not self.source:return
+        try:
+            if self.edge_dialog is None:
+                from .generate_edges import GenerateEdgesDialog
+                self.edge_dialog=GenerateEdgesDialog(self)
+                self.edge_dialog.changed.connect(self.update_edge_view)
+            self.edge_dialog.begin()
+            self.preview_tabs.setCurrentIndex(2);self.update_edge_view()
+        except Exception as exc:QMessageBox.critical(self,'Could not generate edges',str(exc))
+
+    def update_edge_view(self):
+        if self.preview_tabs.currentIndex()!=2:return
+        self.preview.canny_diagnostic=self.edge_dialog.view() if self.edge_dialog else None
+        self.comparison_label.setText(self.edge_dialog.status.text() if self.edge_dialog else 'Generate Edges to review pixels and chains.')
+        self.preview.update()
+
     def update_comparison(self, cancel=False):
+        edges=self.preview_tabs.currentIndex()==2
+        self.comparison_scope.setEnabled(not edges);self.show_guides.setEnabled(not edges)
+        if edges:
+            self.preview.overlay.set_scene(None,'after',False,cancel)
+            self.overlay_hint.setText('Review pixels, nodes and ordered chains here. Save PNG uses the image transform stack.')
+            self.update_edge_view();return
+        self.preview.canny_diagnostic=None
         nodes = self.transform_stack.nodes
         row = self.transform_stack.list.currentRow()
         side = 'before' if self.preview_tabs.currentIndex() == 0 else 'after'
@@ -364,6 +416,10 @@ class Window(QMainWindow):
                 self.use_original_size()
                 self.original_size_button.setEnabled(True)
             self.source = Path(path)
+            available=self.preview.renderer.ctx.version_code>=430
+            self.generate_edges_button.setEnabled(available);self.generate_edges_action.setEnabled(available)
+            self.generate_edges_button.setToolTip('Review pixels, nodes and ordered chains.' if available else 'Generate Edges requires desktop OpenGL 4.3.')
+            if self.edge_dialog:self.edge_dialog.source_changed()
             self.source_label.setText(f'{self.source.name}\n{image.width} × {image.height}')
             self.update_comparison(cancel=True)
             self.save_button.setEnabled(True)
@@ -392,6 +448,7 @@ class Window(QMainWindow):
             QApplication.restoreOverrideCursor()
 
     def closeEvent(self, event):
+        if self.edge_dialog:self.edge_dialog.shutdown()
         self.preview.cleanup()
         super().closeEvent(event)
 

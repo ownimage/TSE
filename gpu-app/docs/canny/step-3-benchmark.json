@@ -1,0 +1,701 @@
+{
+  "device": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+  "gl_version": "4.3.0 NVIDIA 621.47",
+  "memory_budget_bytes": 3221225472,
+  "results": [
+    {
+      "pattern": "clean",
+      "size": [
+        1024,
+        1024
+      ],
+      "settings": {
+        "size": [
+          1024,
+          1024
+        ],
+        "samples": 1,
+        "radius": 5.61,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 185.84220000047935,
+          "gpu_elapsed_ms": 184.566784,
+          "statistics": {
+            "input_pixels": 5433,
+            "component_rounds": 7,
+            "active_pixels": 4259,
+            "nodes": 6,
+            "seeds": 6,
+            "chains": 3,
+            "ordered_pixels": 4259,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 146096
+          },
+          "resident_bytes": 83973548,
+          "peak_bytes": 117856824,
+          "request_ms": 1.255000000128348,
+          "total_ms": 187.0972000006077,
+          "graph_counters": {
+            "dispatches": 935,
+            "status_reads": 96,
+            "status_read_bytes": 1968,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 179.38049999975192,
+          "gpu_elapsed_ms": 177.523712,
+          "statistics": {
+            "input_pixels": 5433,
+            "component_rounds": 7,
+            "active_pixels": 4259,
+            "nodes": 6,
+            "seeds": 6,
+            "chains": 3,
+            "ordered_pixels": 4259,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 146096
+          },
+          "resident_bytes": 134390616,
+          "peak_bytes": 168273892,
+          "request_ms": 0.4341000003478257,
+          "total_ms": 179.81460000009974,
+          "graph_counters": {
+            "dispatches": 935,
+            "status_reads": 96,
+            "status_read_bytes": 1968,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.028299999939918052
+    },
+    {
+      "pattern": "clean",
+      "size": [
+        2048,
+        2048
+      ],
+      "settings": {
+        "size": [
+          2048,
+          2048
+        ],
+        "samples": 1,
+        "radius": 5.61,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 350.88659999928495,
+          "gpu_elapsed_ms": 349.1072,
+          "statistics": {
+            "input_pixels": 10658,
+            "component_rounds": 8,
+            "active_pixels": 8574,
+            "nodes": 8,
+            "seeds": 8,
+            "chains": 4,
+            "ordered_pixels": 8574,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 282633
+          },
+          "resident_bytes": 335718168,
+          "peak_bytes": 470985296,
+          "request_ms": 1.6152999996847939,
+          "total_ms": 352.50189999896975,
+          "graph_counters": {
+            "dispatches": 3266,
+            "status_reads": 175,
+            "status_read_bytes": 3716,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 345.0054999993881,
+          "gpu_elapsed_ms": 342.977536,
+          "statistics": {
+            "input_pixels": 10657,
+            "component_rounds": 8,
+            "active_pixels": 8574,
+            "nodes": 8,
+            "seeds": 8,
+            "chains": 4,
+            "ordered_pixels": 8574,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 282610
+          },
+          "resident_bytes": 537216560,
+          "peak_bytes": 672483676,
+          "request_ms": 0.3812000004472793,
+          "total_ms": 345.3866999998354,
+          "graph_counters": {
+            "dispatches": 3266,
+            "status_reads": 175,
+            "status_read_bytes": 3716,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.045200000386103056
+    },
+    {
+      "pattern": "clean",
+      "size": [
+        4096,
+        4096
+      ],
+      "settings": {
+        "size": [
+          4096,
+          4096
+        ],
+        "samples": 1,
+        "radius": 5.61,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 773.0326999999306,
+          "gpu_elapsed_ms": 771.20512,
+          "statistics": {
+            "input_pixels": 21068,
+            "component_rounds": 9,
+            "active_pixels": 17219,
+            "nodes": 5,
+            "seeds": 6,
+            "chains": 3,
+            "ordered_pixels": 17220,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 553804
+          },
+          "resident_bytes": 1342523936,
+          "peak_bytes": 1883068496,
+          "request_ms": 3.9342000000033295,
+          "total_ms": 776.966899999934,
+          "graph_counters": {
+            "dispatches": 12678,
+            "status_reads": 332,
+            "status_read_bytes": 7192,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 759.5580999995946,
+          "gpu_elapsed_ms": 756.379648,
+          "statistics": {
+            "input_pixels": 21065,
+            "component_rounds": 9,
+            "active_pixels": 17219,
+            "nodes": 5,
+            "seeds": 6,
+            "chains": 3,
+            "ordered_pixels": 17220,
+            "node_contacts": 0,
+            "structural_nodes": 0,
+            "cleanup_events": 553728
+          },
+          "resident_bytes": 2148174912,
+          "peak_bytes": 2688719436,
+          "request_ms": 0.39629999992030207,
+          "total_ms": 759.9543999995149,
+          "graph_counters": {
+            "dispatches": 12678,
+            "status_reads": 332,
+            "status_read_bytes": 7192,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.04350000017439015
+    },
+    {
+      "pattern": "noise",
+      "size": [
+        1024,
+        1024
+      ],
+      "settings": {
+        "size": [
+          1024,
+          1024
+        ],
+        "samples": 1,
+        "radius": 1.8,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 6414.474000000155,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 303265,
+            "component_rounds": 6,
+            "active_pixels": 204737,
+            "nodes": 30135,
+            "seeds": 37786,
+            "chains": 18893,
+            "ordered_pixels": 212388,
+            "node_contacts": 3549,
+            "structural_nodes": 2206,
+            "cleanup_events": 8444691
+          },
+          "resident_bytes": 89402496,
+          "peak_bytes": 134129996,
+          "request_ms": 1.2643999998545041,
+          "total_ms": 6415.738400000009,
+          "graph_counters": {
+            "dispatches": 4288,
+            "status_reads": 2079,
+            "status_read_bytes": 41476,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 6345.380100000511,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 303262,
+            "component_rounds": 6,
+            "active_pixels": 204737,
+            "nodes": 30135,
+            "seeds": 37786,
+            "chains": 18893,
+            "ordered_pixels": 212388,
+            "node_contacts": 3549,
+            "structural_nodes": 2206,
+            "cleanup_events": 8444622
+          },
+          "resident_bytes": 145248512,
+          "peak_bytes": 189975976,
+          "request_ms": 0.5026999997426174,
+          "total_ms": 6345.882800000254,
+          "graph_counters": {
+            "dispatches": 4288,
+            "status_reads": 2079,
+            "status_read_bytes": 41476,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.04059999992023222
+    },
+    {
+      "pattern": "noise",
+      "size": [
+        2048,
+        2048
+      ],
+      "settings": {
+        "size": [
+          2048,
+          2048
+        ],
+        "samples": 1,
+        "radius": 1.8,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 24024.95760000056,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 1137570,
+            "component_rounds": 6,
+            "active_pixels": 774917,
+            "nodes": 107535,
+            "seeds": 132176,
+            "chains": 66088,
+            "ordered_pixels": 799558,
+            "node_contacts": 11659,
+            "structural_nodes": 7424,
+            "cleanup_events": 31622641
+          },
+          "resident_bytes": 356036056,
+          "peak_bytes": 532598464,
+          "request_ms": 1.8227000000479165,
+          "total_ms": 24026.78030000061,
+          "graph_counters": {
+            "dispatches": 17842,
+            "status_reads": 7736,
+            "status_read_bytes": 154616,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 24173.632400000315,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 1137531,
+            "component_rounds": 6,
+            "active_pixels": 774917,
+            "nodes": 107535,
+            "seeds": 132176,
+            "chains": 66088,
+            "ordered_pixels": 799558,
+            "node_contacts": 11659,
+            "structural_nodes": 7424,
+            "cleanup_events": 31621687
+          },
+          "resident_bytes": 577852336,
+          "peak_bytes": 754414276,
+          "request_ms": 0.3268999998908839,
+          "total_ms": 24173.959300000206,
+          "graph_counters": {
+            "dispatches": 17842,
+            "status_reads": 7736,
+            "status_read_bytes": 154616,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.03980000019510044
+    },
+    {
+      "pattern": "noise",
+      "size": [
+        4096,
+        4096
+      ],
+      "settings": {
+        "size": [
+          4096,
+          4096
+        ],
+        "samples": 1,
+        "radius": 1.8,
+        "kernel_width": 13,
+        "contrast_normalized": true,
+        "low_threshold": 1.0,
+        "high_threshold": 1.0,
+        "max_connectivity_rounds": 128,
+        "legacy_build": true,
+        "max_graph_batches": 65536
+      },
+      "cases": {
+        "initial": {
+          "wall_ms": 81042.58239999945,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 3738828,
+            "component_rounds": 6,
+            "active_pixels": 2569626,
+            "nodes": 296747,
+            "seeds": 351920,
+            "chains": 175960,
+            "ordered_pixels": 2624799,
+            "node_contacts": 22024,
+            "structural_nodes": 14252,
+            "cleanup_events": 103918459
+          },
+          "resident_bytes": 1406986572,
+          "peak_bytes": 2055730012,
+          "request_ms": 4.835900000216498,
+          "total_ms": 81047.41829999967,
+          "graph_counters": {
+            "dispatches": 52281,
+            "status_reads": 25389,
+            "status_read_bytes": 507684,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 1,
+            "luminance_runs": 1,
+            "convolution_runs": 1,
+            "histogram_clear_runs": 1,
+            "histogram_runs": 1,
+            "contrast_table_runs": 1,
+            "normalization_runs": 1,
+            "gradient_runs": 1,
+            "suppression_runs": 1,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        },
+        "threshold_edit": {
+          "wall_ms": 81116.80830000024,
+          "gpu_elapsed_ms": 4294.967295,
+          "statistics": {
+            "input_pixels": 3738719,
+            "component_rounds": 6,
+            "active_pixels": 2569626,
+            "nodes": 296747,
+            "seeds": 351920,
+            "chains": 175960,
+            "ordered_pixels": 2624799,
+            "node_contacts": 22024,
+            "structural_nodes": 14252,
+            "cleanup_events": 103915895
+          },
+          "resident_bytes": 2277100184,
+          "peak_bytes": 2925842316,
+          "request_ms": 0.3613999997469364,
+          "total_ms": 81117.16969999998,
+          "graph_counters": {
+            "dispatches": 52280,
+            "status_reads": 25388,
+            "status_read_bytes": 507664,
+            "shader_builds": 0,
+            "builds": 1,
+            "cache_hits": 0,
+            "cancellations": 0
+          },
+          "raster_runs": {
+            "input_runs": 0,
+            "luminance_runs": 0,
+            "convolution_runs": 0,
+            "histogram_clear_runs": 0,
+            "histogram_runs": 0,
+            "contrast_table_runs": 0,
+            "normalization_runs": 0,
+            "gradient_runs": 0,
+            "suppression_runs": 0,
+            "classification_runs": 1,
+            "components_init_runs": 1,
+            "connectivity_runs": 1,
+            "strong_components_runs": 1,
+            "edges_runs": 1
+          }
+        }
+      },
+      "checkpoint_restore_ms": 0.046799999836366624
+    }
+  ],
+  "source_uploads": 2,
+  "image_readbacks": 0,
+  "remaining_stage_bytes": 0,
+  "timing_note": "Warm throughput, including CPU dispatch feed, status polls and allocation. GPU elapsed includes feed gaps. Qt uses two total batches/paint. Measurement graph guard is 65536; product default 16384."
+}

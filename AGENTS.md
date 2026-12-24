@@ -186,6 +186,50 @@ node is exposed yet. Original Java sources/dependencies/milestone 0 fixtures rem
 unchanged. A separate `canny-raster-solid.json` fixture captures the demonstrated
 28 corner-border candidates on bright 83x71 solids; preserve these legacy bounds.
 
+Step 3 adds `tse_gpu/pixel_graph.py`, graph compute shaders and the main-app
+Generate Edges button/menu/Ctrl+E. Its Edges tab uses the same Preview, source
+texture and GL context for raw, constructed, thinned, cleaned, node/loop,
+component and colored chain views. Generation samples the complete current stack;
+normal PNG export remains the image stack until styled Canny evaluation is added.
+Useful features must enter this main review UI as they become available: fitted
+line/curve review in step 4, styled sampling/picker integration in step 5, tools in
+step 6, persistence/remaining integration in step 7. Do not postpone visible work.
+
+GPU cleanup preserves ordered setEdge construction and recursive thinning using
+a checked continuation stack, max 4096 events/dispatch. Node transitions, bridges,
+bristles and lone-node rules follow the audited Java stages; deterministic bucket
+priority/X-major ties match all ten captured topology cases. Do not silently
+substitute simultaneous deletion or a generic skeletonizer. GPU hierarchical
+scans count/compact pixels, nodes, seeds, chain ranges and indices before exact
+allocations; bounded 128-pixel trace tasks write canonically oriented chains and
+closed loops. Component labels converge; loops get one canonical start node.
+Residual non-degree-two interiors become explicit structural nodes. Direct
+node-node contacts remain in pixel adjacency/components and are reported, but
+are excluded from chains as in Java's >2-pixel rule. Node/chain CSR is retained.
+Stable component/chain endpoint-direction keys are separate from compact IDs.
+
+The legacy pseudo-immutable collections inherit `ImmutableNode`: a shared locked
+mutable master moves through undo/redo links to materialize exact prior versions.
+Preserve the exact checkpoint guarantee across pixel map, nodes, chains, indices
+and associated settings; regenerated approximations are not undo. Current
+GraphResult checkpoints pin completed GPU records by reference, and drafts write
+separate resources. Cancel and restore changes accepted versions with zero payload
+copies/graph dispatches. Tests branch and restore all bytes/identities/revisions,
+including across source replacement. Future brush history still needs bounded GPU
+deltas/checkpoints and copy-on-write ranges; do not mutate a pinned version.
+
+Graph allocations share the neighborhood 256 MiB budget, including pins and retired
+work. Retained diagnostic textures cost 80N+2048 bytes, plus compact records. Initial
+graph scratch adds about 32N plus active worklists, sort/trace and scan storage.
+2048² graph generation exceeds this default; UI starts at 512². Dense-noise ordered
+cleanup is costly (about 6.4 s/1024² in warm throughput on RTX 4090); Qt's two-total-
+batches-per-paint scheduling adds latency. See `gpu-app/docs/canny/step-3.md` and
+the benchmark capture. Every resumed dispatch rebinds all resources/uniforms, since
+preview and other jobs share the context. Check 256-thread workgroups and seven
+compute SSBO bindings/blocks. Production reads compact statuses/counts only.
+Run the 79-test suite and five smoke tests, including `tests.smoke_generate_edges`.
+Original Java sources, dependencies and captured fixtures remain unchanged.
+
 ## Implemented GPU features and verification
 
 `gpu-app/tse_gpu/app.py`: PySide6 window, source/transform/output panels, open image,
@@ -263,8 +307,8 @@ edits invalidate this preparation (the Java cache could retain stale anchors).
 Invalid/collapsed crop geometry and singular stretch bounds are rejected by the
 model/UI. Parameter edits never rebuild shaders; changed small geometry vectors
 are written only when needed.
-Woodcut and CannyEdge's graph/curves/editor integration remain deferred. Raster
-Canny is implemented internally as described above. Project persistence
+Woodcut and CannyEdge's fitting/styled evaluator/editor integration remain deferred.
+Raster/graph Canny is implemented with main-app generation/review as described above. Project persistence
 is not implemented. Do not describe this as a
 complete port of the entire Java application's UI/features.
 

@@ -1,7 +1,7 @@
 # CannyEdge implementation plan
 
-Status: steps 0–2 are implemented. See [step 1 results and memory review](canny/step-1.md)
-and [step 2 GPU raster Canny results](canny/step-2.md). Graph/chain extraction,
+Status: steps 0–3 are implemented. See [step 1 results and memory review](canny/step-1.md),
+[step 2 GPU raster Canny results](canny/step-2.md), and [step 3 graph/visible generation](canny/step-3.md).
 Bézier fitting, styling, editing, and persistence remain subsequent milestones.
 See the [milestone 0 review package](canny/README.md) for executable fixtures,
 baseline images, control/editor contracts, and discrepancies requiring review.
@@ -182,6 +182,10 @@ deltas/checkpoints with a stated history budget, not a full map copy per stroke.
 
 Each milestone is a separate reviewable change. Intermediate diagnostic views do
 not make an unfinished Canny transform appear complete in the public picker.
+Useful review surfaces enter the main application as soon as their algorithms
+work. Generate Edges and its stage/chain views are available now; step 4 adds
+fitted-line/curve inspection, step 5 adds styled sampling/picker integration,
+step 6 adds editing, and step 7 completes persistence and remaining integration.
 
 ### 0. Capture the contract and representative examples
 
@@ -242,6 +246,9 @@ threshold edits reuse gradients/suppression; cancellation publishes no partial m
 
 ### 3. Build the GPU pixel graph and ordered chains
 
+- Bring Generate Edges into the main app now, using its existing preview/context;
+  expose raw/cleaned pixels, nodes, components and colored ordered chains for
+  review, with generation progress/cancel and exact opening-checkpoint restore.
 - Implement the audited thinning, node classification, bridge/bristle cleanup,
   lone-node handling, chain extraction, loop detection, and node adjacency.
   Fit-dependent chain merging follows in milestone 4. Separate detector output
@@ -263,6 +270,8 @@ independent of dispatch timing. No full-map CPU tracing.
 
 ### 4. Fit straight segments and quadratic Béziers on GPU
 
+- Add fitted-line/curve inspection to the existing main-app Edges review as soon
+  as those outputs work; keep chain/vertex/control-polygon comparisons visible.
 - Port greedy line approximation, corner refinement, merge/refinement criteria,
   and Line Tolerance/Curve Preference behavior from executable services.
 - Use explicit GPU tasks and reductions for candidate errors, split decisions,
@@ -283,6 +292,8 @@ quality against Java before building the complete editor around it.
 
 ### 5. Render styled geometry inside inverse sampling
 
+- Add the functional Canny transform to the main picker alongside its implemented
+  styled evaluator and generation/review controls; do not defer initial use to step 7.
 - Build a GPU spatial index over segment bounds. At each mapped output subsample,
   inspect nearby candidates and calculate distance to lines/quadratic Béziers.
   Evaluate valid stationary points and endpoints robustly; handle degenerate
@@ -341,7 +352,7 @@ and detector buffers remain untouched; editor presentation never enters export.
 - Save/load may transfer authored payloads explicitly for file I/O; Python writes
   opaque data without iterating image pixels. This is separate from the no-readback
   interactive path. Reopen must not require rerunning Canny or losing edits.
-- Complete alphabetical picker/editor integration only for supported capabilities,
+- Complete remaining picker/editor integration only for supported capabilities,
   move/duplicate/remove/reset/Use semantics, stale-generation UI, resource cleanup,
   memory-limit messages, and README/platform updates. Reset parameters and discard
   drawing must be distinct actions.

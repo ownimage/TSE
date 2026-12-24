@@ -10,6 +10,9 @@ Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
 `python -m tse_gpu.canny_diagnostics path/to/image.png` (OpenGL 4.3 required).
+Step 3 adds GPU cleanup, compact pixel graphs and ordered chains, and makes them
+visible in the main app through **Generate Edges… / Ctrl+E** and the **Edges** tab.
+See the [graph implementation, checkpoint and performance report](docs/canny/step-3.md).
 
 ## Run on Windows
 
@@ -59,6 +62,18 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
    Set supersampling: 4 per axis evaluates 16 samples per final pixel.
 5. Save PNG (Ctrl+Shift+S). Transparency is preserved; the preview checkerboard
    is excluded from output. PNG files include the chosen DPI metadata.
+
+**Generate Edges…** (button, menu, or Ctrl+E) opens the detector dialog using the
+complete current transform stack. The Edges tab reviews raw/cleaned pixels, nodes,
+loops, components and colored ordered chains in the same GPU preview. Change
+working dimensions/detector controls to regenerate; view bounds zoom into the full
+map without regenerating. **Keep and close** retains the completed result;
+**Cancel draft** stops generation; **Cancel and restore** returns the exact
+opening drawing and detector controls. Stack changes outside the dialog mark the
+review stale. The dialog defaults to 512²; its full diagnostic graph needs more
+memory than raster detection alone, so 2048² exceeds the normal 256 MiB budget.
+Curve fitting, styling and the Canny transform evaluator are later steps.
+Normal PNG saving currently exports the image transform stack.
 
 ## Before / After and image controls
 
@@ -188,6 +203,7 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
 .\.venv\Scripts\python.exe -m tests.smoke_neighborhood
 .\.venv\Scripts\python.exe -m tests.smoke_canny
+.\.venv\Scripts\python.exe -m tests.smoke_generate_edges
 ```
 
 The existing transform tests cover control-space geometry/drag constraints and execute
@@ -219,25 +235,35 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 73 tests, including eight captured Canny contract tests,
-nine real-GL neighborhood tests, and eleven raster Canny tests. `smoke_neighborhood` checks the Qt 4.3 context,
+The full suite now has 79 tests, including eight captured Canny contract tests,
+nine real-GL neighborhood tests, eleven raster Canny tests and six graph tests.
+`smoke_neighborhood` checks the Qt 4.3 context,
 asynchronous tile scheduling, cache reuse, cancellation, FBO restoration and cleanup.
 Its explicit texture reads are test-only. See the step 1 report for benchmark and
 smaller-device validation instructions. `smoke_canny` checks the internal viewer,
 every diagnostic stage, coalesced edits, cache reuse, region display, cancellation
 during connectivity, and cleanup. The step 2 report records full-raster benchmarks
 and replacement-memory limits.
+`smoke_generate_edges` exercises the main application action/dialog and every
+graph review stage, preview tabs, view bounds, threshold reuse, exact checkpoint
+restore and cleanup with pending work. The graph tests compare ten Java topology
+captures and independently check link coverage, CSR adjacency, components, long
+paths, dispatch interleaving and exact checkpoint branches. Step 3 records the
+substantial cost of preserving ordered cleanup on dense noise; warm throughput
+timings do not predict Qt's two-batches-per-paint latency.
 
 ## Current scope
 
 All registered legacy transforms except Woodcut and CannyEdge have an implemented
 GPU equivalent; Output's functionality lives in the output panel. Complete Canny
-raster detection is implemented internally, including optional histogram/remap,
+raster detection is implemented, including optional histogram/remap,
 Gaussian derivatives, interpolated suppression, and hysteresis to convergence.
 It has cached GPU resources, bounded dispatch, cancellation, diagnostics, and
-OpenGL 4.3 capability checks. The 256 MiB payload budget includes accepted results
-and replacement drafts; 2048² Gaussian/upstream replacements exceed it.
-Graph/chain/segment/vector editing and styling, Woodcut and project
+OpenGL 4.3 capability checks. GPU pixel graph cleanup, nodes, loops and compact
+ordered chains are also implemented and visible through Generate Edges. Exact
+checkpoint restore pins completed GPU versions. The 256 MiB payload budget
+includes accepted/pending/retired/pinned resources; 2048² graph generation exceeds it.
+Fitting/segment/vector editing and styling, Woodcut and project
 persistence are later work. The preview prefers a 4.3 context where available;
 existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.
