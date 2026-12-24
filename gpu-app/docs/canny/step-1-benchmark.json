@@ -1,0 +1,128 @@
+{
+  "device": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+  "gl_version": "4.3.0 NVIDIA 621.47",
+  "libraries": {
+    "moderngl": "5.13.0",
+    "PySide6": "6.12.1",
+    "Pillow": "13.0.0"
+  },
+  "capabilities": {
+    "available": true,
+    "reason": "",
+    "limits": {
+      "GL_MAX_TEXTURE_SIZE": 32768,
+      "GL_MAX_RENDERBUFFER_SIZE": 32768,
+      "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS": 96,
+      "GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS": 16,
+      "GL_MAX_COMPUTE_TEXTURE_IMAGE_UNITS": 32,
+      "GL_MAX_SHADER_STORAGE_BLOCK_SIZE": 2147483647,
+      "GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS": 1024,
+      "GL_MAX_COMPUTE_WORK_GROUP_COUNT": [
+        2147483647,
+        65535,
+        65535
+      ],
+      "GL_MAX_COMPUTE_WORK_GROUP_SIZE": [
+        1024,
+        1024,
+        64
+      ],
+      "image_units": 8,
+      "compute_images": 8,
+      "rgba8_renderable": 33463,
+      "r32f_image_load": 33463,
+      "r32f_image_store": 33463
+    }
+  },
+  "results": [
+    {
+      "size": [
+        1024,
+        1024
+      ],
+      "initial": {
+        "wall_ms": 2.2695000000112486,
+        "gpu_elapsed_ms": 0.77312,
+        "request_ms": 0.8523000001332548,
+        "total_ms": 3.1218000001445034,
+        "resident_bytes": 16777216,
+        "peak_bytes": 16777280
+      },
+      "gaussian_edit": {
+        "wall_ms": 1.6774999999142892,
+        "gpu_elapsed_ms": 0.074752,
+        "request_ms": 0.1674000000093656,
+        "total_ms": 1.8448999999236548,
+        "peak_bytes": 25165888
+      },
+      "counters": {
+        "input_runs": 1,
+        "luminance_runs": 1,
+        "convolution_runs": 2,
+        "dispatches": 64,
+        "kernel_upload_bytes": 128
+      }
+    },
+    {
+      "size": [
+        2048,
+        2048
+      ],
+      "initial": {
+        "wall_ms": 4.006099999969592,
+        "gpu_elapsed_ms": 1.917952,
+        "request_ms": 1.017199999978402,
+        "total_ms": 5.023299999947994,
+        "resident_bytes": 67108864,
+        "peak_bytes": 67108928
+      },
+      "gaussian_edit": {
+        "wall_ms": 2.876799999967261,
+        "gpu_elapsed_ms": 0.26112,
+        "request_ms": 0.18650000015441037,
+        "total_ms": 3.0633000001216715,
+        "peak_bytes": 100663360
+      },
+      "counters": {
+        "input_runs": 1,
+        "luminance_runs": 1,
+        "convolution_runs": 2,
+        "dispatches": 256,
+        "kernel_upload_bytes": 128
+      }
+    },
+    {
+      "size": [
+        4096,
+        4096
+      ],
+      "initial": {
+        "wall_ms": 11.925799999971787,
+        "gpu_elapsed_ms": 7.748608,
+        "request_ms": 4.08489999995254,
+        "total_ms": 16.010699999924327,
+        "resident_bytes": 268435456,
+        "peak_bytes": 268435520
+      },
+      "gaussian_edit": {
+        "wall_ms": 6.528300000127274,
+        "gpu_elapsed_ms": 1.11616,
+        "request_ms": 0.22620000004280882,
+        "total_ms": 6.754500000170083,
+        "peak_bytes": 402653248
+      },
+      "counters": {
+        "input_runs": 1,
+        "luminance_runs": 1,
+        "convolution_runs": 2,
+        "dispatches": 1024,
+        "kernel_upload_bytes": 128
+      }
+    }
+  ],
+  "source_uploads": 1,
+  "source_upload_bytes": 262144,
+  "image_readbacks": 0,
+  "shader_builds": 2,
+  "remaining_stage_bytes": 0
+}

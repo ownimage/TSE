@@ -26,7 +26,27 @@ class Renderer:
         self.upload_bytes = 0
         self.readback_count = 0
         self.uniform_writes = 0
+        self.source_generation = 0
+        self._compute = None
+        self._neighborhood = None
         self._prepare_stack(())
+
+    def _compute_support(self):
+        if self._compute is None:
+            from .gl_compute import inspect_compute
+            self._compute = inspect_compute(self.ctx)
+        return self._compute
+
+    @property
+    def compute_capabilities(self):
+        return self._compute_support()[0]
+
+    @property
+    def neighborhood(self):
+        if self._neighborhood is None:
+            from .neighborhood import NeighborhoodStages
+            self._neighborhood = NeighborhoodStages(self)
+        return self._neighborhood
 
     def _prepare_stack(self, transforms):
         topology = tuple(type(node) for node in transforms)
@@ -77,11 +97,14 @@ class Renderer:
         if len(rgba) != size[0] * size[1] * 4:
             raise ValueError('Expected tightly packed RGBA8 data.')
         replacement = self.ctx.texture(size, 4, rgba, alignment=1)
+        if self._neighborhood:
+            self._neighborhood.invalidate_source()
         if self.texture is not None:
             self.texture.release()
         self.texture = replacement
         self.upload_count += 1
         self.upload_bytes += len(rgba)
+        self.source_generation += 1
 
     def _set(self, name, value):
         if self._uniforms.get(name) != value:
@@ -89,7 +112,7 @@ class Renderer:
             self._uniforms[name] = value
             self.uniform_writes += 1
 
-    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None):
+    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None, *, sample_origin=None):
         if self.texture is None:
             raise RuntimeError('Open an image first.')
         if samples not in range(1, 9):
@@ -103,7 +126,7 @@ class Renderer:
             for name, value in uniforms(node).items():
                 self._set(f'node_{index}_{name}', value)
         self._set('output_size', tuple(float(n) for n in size))
-        self._set('viewport_origin', tuple(float(n) for n in self.ctx.viewport[:2]))
+        self._set('viewport_origin', tuple(float(n) for n in (sample_origin if sample_origin is not None else self.ctx.viewport[:2])))
         self._set('samples_per_axis', samples)
         self._set('show_checker', checker)
         self.vao.render(mode=moderngl.TRIANGLES, vertices=3)
@@ -130,6 +153,8 @@ class Renderer:
             texture.release()
 
     def release(self):
+        if self._neighborhood:
+            self._neighborhood.release()
         if self.texture is not None:
             self.texture.release()
             self.texture = None

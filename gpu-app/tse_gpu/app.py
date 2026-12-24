@@ -4,7 +4,7 @@ import sys
 import moderngl
 from PIL import Image, ImageOps
 from PySide6.QtCore import Qt, Signal, QRectF
-from PySide6.QtGui import QSurfaceFormat, QAction
+from PySide6.QtGui import QSurfaceFormat, QOpenGLContext, QAction
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton,
@@ -29,9 +29,20 @@ def configure_opengl():
 class Preview(QOpenGLWidget):
     ready = Signal(str)
     failed = Signal(str)
+    neighborhood_failed = Signal(str)
 
     def __init__(self):
         super().__init__()
+        # Probe after QApplication exists. Keep 3.3 usable on older devices;
+        # prefer 4.3 for the real compute stages in this same widget/context.
+        probe = QOpenGLContext()
+        fmt = QSurfaceFormat.defaultFormat()
+        fmt.setVersion(4, 3)
+        probe.setFormat(fmt)
+        if probe.create() and not probe.isOpenGLES():
+            actual = probe.format()
+            if (actual.majorVersion(), actual.minorVersion()) >= (4, 3):
+                self.setFormat(actual)
         self.renderer = None
         self.transforms = ()
         self.display_transforms = None
@@ -73,6 +84,29 @@ class Preview(QOpenGLWidget):
             self.doneCurrent()
         self.update()
 
+    def request_neighborhood(self, node_id, prefix, settings):
+        """Internal stage API; no unfinished Canny transform is shown in the UI."""
+        if self.renderer is None:
+            raise RuntimeError('GPU unavailable.')
+        self.makeCurrent()
+        try:
+            self.renderer.ctx.detect_framebuffer(self.defaultFramebufferObject()).use()
+            job = self.renderer.neighborhood.request(node_id, prefix, settings)
+        finally:
+            self.doneCurrent()
+        self.update()
+        return job
+
+    def cancel_neighborhood(self, job):
+        self.makeCurrent()
+        try:
+            if self.renderer is None or job.owner.renderer is not self.renderer:
+                raise ValueError('Job does not belong to this preview context.')
+            job.cancel()
+        finally:
+            self.doneCurrent()
+        self.update()
+
     def paintGL(self):
         if not self.renderer:
             return
@@ -81,6 +115,14 @@ class Preview(QOpenGLWidget):
         target = ctx.detect_framebuffer(self.defaultFramebufferObject())
         target.use()
         target.clear(0.10, 0.11, 0.13, 1)
+        stages = self.renderer._neighborhood
+        if stages and stages.busy:
+            try:
+                stages.advance(target, max_batches=2)
+            except Exception as exc:
+                self.neighborhood_failed.emit(str(exc))
+            if stages.busy:
+                self.update()
         if self.renderer.texture:
             # Use Qt's actual attachment size. Python's round() differs from
             # Qt's rounding at fractional device scales (e.g. 699×1.5 pixels).

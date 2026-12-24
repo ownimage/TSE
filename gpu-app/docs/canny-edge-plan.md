@@ -1,6 +1,8 @@
 # CannyEdge implementation plan
 
-Status: milestone 0 captured; GPU implementation has not started.
+Status: step 0 captured; step 1 neighborhood/resource implementation is complete.
+See [step 1 results and memory review](canny/step-1.md). Full raster Canny begins
+at step 2 and is not implemented by step 1.
 See the [milestone 0 review package](canny/README.md) for executable fixtures,
 baseline images, control/editor contracts, and discrepancies requiring review.
 The Java application remains the behavior reference and stays intact.

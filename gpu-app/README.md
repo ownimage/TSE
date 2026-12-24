@@ -6,6 +6,8 @@ the parent project; this app does not call its renderers.
 CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
 baselines and a test-only exporter; CannyEdge is not yet available in this app.
+Step 1 now implements internal GPU input/luminance/Gaussian stages and their
+resource lifecycle. See the [implementation and memory review](docs/canny/step-1.md).
 
 ## Run on Windows
 
@@ -182,9 +184,10 @@ From this directory:
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m tests.smoke_ui
 .\.venv\Scripts\python.exe -m tests.smoke_overlays
+.\.venv\Scripts\python.exe -m tests.smoke_neighborhood
 ```
 
-The 45 automated tests cover control-space geometry/drag constraints and execute
+The existing transform tests cover control-space geometry/drag constraints and execute
 real GL shaders, including comparisons against test-only scalar translations of
 the executable Java formulas. They cover
 every node, non-default parameters, quarter-turn direction, skewed Rule of Thirds
@@ -213,18 +216,27 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
+The full suite now has 62 tests, including eight captured Canny contract tests and
+nine real-GL neighborhood tests. `smoke_neighborhood` checks the Qt 4.3 context,
+asynchronous tile scheduling, cache reuse, cancellation, FBO restoration and cleanup.
+Its explicit texture reads are test-only. See the step 1 report for benchmark and
+smaller-device validation instructions.
+
 ## Current scope
 
 All registered legacy transforms except Woodcut and CannyEdge have an implemented
 GPU equivalent; Output's functionality lives in the output panel. Canny raster
-processing, its chain/segment/vector editing and styling, Woodcut and project
-persistence are later work.
+input/luminance/Gaussian processing is implemented internally with cached GPU
+resources, bounded dispatch, cancellation, and OpenGL 4.3 capability checks.
+The rest of detection, chain/segment/vector editing and styling, Woodcut and project
+persistence are later work. The preview prefers a 4.3 context where available;
+existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.
 
 Supersampling supports 1–8 per axis. Export is bounded by the device texture/
 renderbuffer size and 32 million output pixels. There is no tiled export yet.
 Export is synchronous and can pause the UI for large renders/PNG encoding;
-background jobs, progress/cancel and asynchronous readback are later work.
+background export jobs, export progress/cancel and asynchronous readback are later work.
 Source images must fit a single GPU texture. Known software renderer names are
 rejected by the UI; the active GL renderer is shown in the status bar. A GPU
 context failure is reported there. Driver selection and integrated/discrete GPU

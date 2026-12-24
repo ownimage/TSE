@@ -143,6 +143,24 @@ Suggested next milestones: implement cache ownership/invalidation at the first
 real neighborhood stage; implement GPU raster Canny; then GPU chains/curves and
 style rendering. Add document persistence once the new transform model is stable.
 
+Step 1 of `gpu-app/docs/canny-edge-plan.md` is now implemented internally in
+`tse_gpu/neighborhood.py`, `gl_compute.py` and the two `canny_*.glsl` compute shaders.
+It renders an upstream prefix once to a working RGBA8 texture, then computes Java
+luminance and independent X/Y Gaussian convolutions in R32F. It is not full Canny
+and adds no picker node. Stable node IDs own accepted/pending resources; cache keys
+include source generation, effective upstream state, working size/sampling, and
+Gaussian parameters. Gaussian changes reuse input/luminance, including completed
+stages of pending jobs. Qt advances two 256x256 tiles per paint in its same context,
+restores its actual FBO/viewport, and polls completion fences without waiting.
+Cancelled work retires behind fences and cannot publish stale results. The 256 MiB
+payload budget includes accepted, pending and retired textures/64-byte kernel SSBOs;
+failure preserves accepted data. Cleanup runs with the owner context current.
+The widget probes for 4.3 before display, preserving 3.3 for existing transforms.
+Actual format, image, SSBO and dispatch limits gate compute. There is no CPU fallback.
+See `gpu-app/docs/canny/step-1.md` for measured memory/timing and the untested smaller
+Intel UHD 620 Windows/Linux validation target. Run `tests.smoke_neighborhood` in
+addition to existing suites when changing this ownership/dispatch path.
+
 ## Implemented GPU features and verification
 
 `gpu-app/tse_gpu/app.py`: PySide6 window, source/transform/output panels, open image,
