@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from tse_gpu.app import Window, configure_opengl
-from tse_gpu.transforms import TRANSFORM_TYPES, PARAMETERS, Wrap, Crop, RuleOfThirds
+from tse_gpu.transforms import TRANSFORM_TYPES, PARAMETERS, Wrap, Crop, RuleOfThirds, CannyEdge
 from tse_gpu.output_settings import OUTPUT_PRESETS
 
 
@@ -215,8 +215,13 @@ def check():
             window.preview.grabFramebuffer()
             assert renderer.program_build_count == builds
             assert renderer.ctx.error == 'GL_NO_ERROR'
+            before_reset=controls.nodes[-1]
             controls.reset_button.click()
-            assert controls.nodes[-1] == kind()
+            if kind is CannyEdge:
+                assert controls.nodes[-1].drawing_id==before_reset.drawing_id
+                assert controls.nodes[-1].generation==before_reset.generation
+                assert all(getattr(controls.nodes[-1],name)==getattr(CannyEdge(),name) for name in PARAMETERS[CannyEdge])
+            else:assert controls.nodes[-1] == kind()
             controls.remove_button.click()
         # Invalid RuleOfThirds geometry restores the old control state and tells
         # the user which constraint failed, without replacing the working node.

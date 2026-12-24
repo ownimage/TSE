@@ -1,9 +1,8 @@
-"""Visible generation controls using the main window's existing GPU preview."""
-from PySide6.QtCore import QTimer,Signal,QSignalBlocker
+"""Generation and exact draft rollback owned by one Canny transform."""
+from dataclasses import replace
+from PySide6.QtCore import QTimer,Signal,QSignalBlocker,Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QHBoxLayout,QPushButton,QComboBox,
     QDoubleSpinBox,QSpinBox,QCheckBox,QLabel,QProgressBar)
-from .pixel_graph import GraphSettings
-from .shader_nodes import uniforms
 
 
 STAGES=(('Ordered chains','chains'),('Nodes and loops','graph'),('Connected components','components'),
@@ -17,14 +16,15 @@ STAGES=(('Ordered chains','chains'),('Nodes and loops','graph'),('Connected comp
 
 class GenerateEdgesDialog(QDialog):
     changed=Signal()
-    node_id='main-edge-drawing'
 
-    def __init__(self,window):
+    def __init__(self,window,node_id):
         super().__init__(window)
+        self.node_id=node_id
         self.window,self.preview=window,window.preview
-        self.setWindowTitle('Generate Edges');self.resize(320,780)
+        self.setWindowTitle('Canny Edge · Generate Edges');self.resize(340,780)
+        self.setWindowModality(Qt.WindowModal)
         layout=QVBoxLayout(self)
-        note=QLabel('Generate from the complete current transform stack. Review the result in the Edges tab.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Generate from this Canny transform’s input. Review its pixels, nodes and chains in the Canny graph tab.');note.setWordWrap(True);layout.addWidget(note)
         form=QFormLayout();layout.addLayout(form)
         self.width_input=QSpinBox();self.height_input=QSpinBox()
         for c in (self.width_input,self.height_input):c.setRange(1,32768);c.setValue(512)
@@ -48,11 +48,13 @@ class GenerateEdgesDialog(QDialog):
         self.generate_button=QPushButton('Generate');self.cancel=QPushButton('Cancel draft');self.cancel.setEnabled(False)
         row.addWidget(self.generate_button);row.addWidget(self.cancel)
         row=QHBoxLayout();layout.addLayout(row)
-        self.keep=QPushButton('Keep and close');self.revert=QPushButton('Cancel and restore')
+        self.keep=QPushButton('Apply');self.revert=QPushButton('Cancel and restore')
         row.addWidget(self.keep);row.addWidget(self.revert)
         self.job,self.accepted,self.opening=None,None,None
         self.opening_settings=None;self.request_error='';self.session=False
+        self.accepted_settings=None;self.requested_settings=None
         self.stale=False
+        self.last_input=None
         self.coalesce=QTimer(self);self.coalesce.setSingleShot(True);self.coalesce.timeout.connect(self.generate)
         self.poll=QTimer(self);self.poll.setInterval(30);self.poll.timeout.connect(self.refresh);self.poll.start()
         for c in (self.width_input,self.height_input,self.radius,self.kernel,self.low,self.high):c.valueChanged.connect(self.schedule)
@@ -65,16 +67,34 @@ class GenerateEdgesDialog(QDialog):
         c=QDoubleSpinBox();c.setDecimals(decimals);c.setRange(low,high);c.setValue(value);return c
 
     def settings(self):
-        return GraphSettings((self.width_input.value(),self.height_input.value()),radius=self.radius.value(),
+        return replace(self.node().generation,size=(self.width_input.value(),self.height_input.value()),radius=self.radius.value(),
             kernel_width=self.kernel.value(),low_threshold=self.low.value(),high_threshold=self.high.value(),
-            contrast_normalized=self.normalize.isChecked())
+            contrast_normalized=self.normalize.isChecked(),legacy_build=True)
+
+    def node(self):return self.window.canny_node(self.node_id)
+
+    def prefix(self):return self.window.canny_prefix(self.node_id)
+
+    def load_settings(self,settings):
+        for c,value in ((self.width_input,settings.size[0]),(self.height_input,settings.size[1]),
+            (self.radius,settings.radius),(self.kernel,settings.kernel_width),
+            (self.low,settings.low_threshold),(self.high,settings.high_threshold)):
+            with QSignalBlocker(c):c.setValue(value)
+        with QSignalBlocker(self.normalize):self.normalize.setChecked(settings.contrast_normalized)
 
     def begin(self):
         self.preview.makeCurrent()
         try:
             owner=self.preview.renderer.pixel_graphs
             if not self.session:
-                self.opening=owner.checkpoint(self.node_id);self.opening_settings=self.settings();self.session=True
+                node=self.node();self.accepted=self.preview.renderer.canny_result(node)
+                self.job=None;self.request_error=''
+                self.load_settings(node.generation)
+                self.opening=owner.pin(self.accepted) if self.accepted else None
+                self.opening_settings=node.generation;self.session=True
+                self.accepted_settings=node.generation;self.requested_settings=None
+                self.last_input=self.preview.renderer.canny_input(self.prefix())
+                self.stale=self.preview.renderer.canny_stale(node,self.prefix())
         finally:self.preview.doneCurrent()
         self.show();self.raise_();self.activateWindow()
         self.keep.setEnabled(self.accepted is not None)
@@ -85,32 +105,36 @@ class GenerateEdgesDialog(QDialog):
             self.keep.setEnabled(False);self.coalesce.start(0)
 
     def upstream_changed(self):
-        if self.accepted:
-            nodes=tuple(n for n in self.window.transform_stack.nodes if n.enabled)
-            values=tuple((type(n),tuple(uniforms(n).items())) for n in nodes)
-            self.stale=self.accepted.input_key[3]!=values
-            if self.stale:self.status.setText('Stack changed. Generate Edges again to update this drawing.')
-        self.schedule();self.changed.emit()
+        current=self.preview.renderer.canny_input(self.prefix())
+        changed=current!=self.last_input;self.last_input=current
+        if self.accepted and self.accepted.valid:
+            self.stale=(self.accepted.input_key[0],self.accepted.input_key[3])!=current
+        if self.session and changed:self.schedule()
+        self.changed.emit()
 
     def generate(self):
         if not self.window.source:return
         try:
-            self.job=self.preview.request_pixel_graph(self.node_id,self.window.transform_stack.nodes,self.settings())
+            settings=self.settings()
+            self.job=self.preview.request_pixel_graph(self.node_id,self.prefix(),settings)
+            self.requested_settings=settings
             self.request_error='';self.keep.setEnabled(False)
         except Exception as exc:
             self.cancel_job();self.request_error=str(exc);self.status.setText(str(exc))
         self.changed.emit()
 
     def refresh(self):
+        if not self.session:return
         if self.request_error:self.status.setText(self.request_error);return
         if not self.job:return
         self.cancel.setEnabled(self.job.status=='pending')
         self.progress.setValue(round(self.job.progress*100))
         if self.job.status=='ready':
             self.keep.setEnabled(True)
+            self.accepted_settings=self.requested_settings
             if self.accepted is not self.job.result:self.accepted=self.job.result;self.stale=False;self.changed.emit()
             s=self.accepted.statistics
-            self.status.setText('Stack changed. Generate Edges again to update this drawing.' if self.stale else
+            self.status.setText('Input changed. Generate Edges again to update this drawing.' if self.stale else
                 f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains")
         elif self.job.status=='pending':
             label='Draft · previous drawing displayed' if self.accepted else (
@@ -121,7 +145,8 @@ class GenerateEdgesDialog(QDialog):
         self.changed.emit()
 
     def view(self):
-        result=self.accepted if self.accepted and self.accepted.valid else None
+        result=self.accepted if self.session else self.preview.renderer.canny_result(self.node())
+        result=result if result and result.valid else None
         stage=self.stage.currentData()
         # Show an explicitly labelled draft raster during the first graph build.
         if result is None and self.job and self.job.status=='pending' and self.job.raster_job.status=='ready':
@@ -142,9 +167,22 @@ class GenerateEdgesDialog(QDialog):
 
     def accept(self):
         if self.coalesce.isActive() or (self.job and self.job.status=='pending'):return
+        if not self.accepted or not self.accepted.valid:return
+        current=self.preview.renderer.canny_input(self.prefix())
+        existing=self.accepted is self.preview.renderer.canny_result(self.node())
+        if not existing and (self.accepted.input_key[0],self.accepted.input_key[3])!=current:
+            self.status.setText('Input changed. Generate Edges again before applying.');return
+        settings=self.accepted_settings
         self.preview.makeCurrent()
-        try:self._release_opening()
+        try:
+            if not existing:self.preview.renderer.commit_canny(self.node(),self.accepted)
+            self._release_opening()
         finally:self.preview.doneCurrent()
+        self.window.transform_stack.update_canny(self.node_id,generation=settings)
+        self.accepted=self.preview.renderer.canny_result(self.node())
+        self.job=None;self.load_settings(settings)
+        self.window.preview_tabs.setCurrentIndex(1)
+        self.changed.emit()
         super().accept()
 
     def reject(self):
@@ -152,13 +190,9 @@ class GenerateEdgesDialog(QDialog):
         self.preview.makeCurrent()
         try:
             if self.session:
-                self.accepted=self.preview.renderer.pixel_graphs.restore(self.node_id,self.opening)
-                settings=self.opening_settings
-                for c,value in ((self.width_input,settings.size[0]),(self.height_input,settings.size[1]),
-                    (self.radius,settings.radius),(self.kernel,settings.kernel_width),
-                    (self.low,settings.low_threshold),(self.high,settings.high_threshold)):
-                    with QSignalBlocker(c):c.setValue(value)
-                with QSignalBlocker(self.normalize):self.normalize.setChecked(settings.contrast_normalized)
+                self.preview.renderer.pixel_graphs.restore(self.node_id,self.opening)
+                self.accepted=self.preview.renderer.canny_result(self.node())
+                self.load_settings(self.opening_settings)
                 self.job=None;self._release_opening()
         finally:self.preview.doneCurrent()
         if self.accepted:
@@ -174,8 +208,16 @@ class GenerateEdgesDialog(QDialog):
         try:
             if self.opening:self.opening.release();self.opening=None
         finally:self.preview.doneCurrent()
-        self.accepted=self.job=None;self.session=False;self.request_error='';self.hide();self.changed.emit()
-        self.progress.setValue(0);self.status.setText('Generate Edges to review pixels and chains.');self.stale=False
+        self.accepted=self.preview.renderer.canny_result(self.node());self.job=None
+        self.session=False;self.request_error='';self.hide();self.changed.emit()
+        self.progress.setValue(0);self.status.setText('Input changed. Generate Edges or Keep current drawing.');self.stale=True
 
     def shutdown(self):
         self.coalesce.stop();self.poll.stop()
+
+    def dispose(self):
+        self.shutdown();self.cancel_job()
+        self.preview.makeCurrent()
+        try:self._release_opening();self.preview.renderer.remove_canny(self.node_id)
+        finally:self.preview.doneCurrent()
+        self.accepted=self.job=None;self.hide();self.deleteLater()

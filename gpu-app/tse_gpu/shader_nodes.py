@@ -4,10 +4,24 @@ import re
 
 from .transforms import (Wrap, Crop, Border, CircleMask, Rotate, Polar,
     SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds,
-    Y_UP_TRANSFORMS)
+    Y_UP_TRANSFORMS, CannyEdge)
 
 
 CODE = {
+    CannyEdge: '''
+        if (@ready) {
+            if (@show_pixels && uv.y >= 0.0 && uv.y <= 1.0) {
+                ivec2 size = textureSize(@map,0);
+                // Legacy point lookup: integer truncation in native Y-up,
+                // horizontal repeat, bounded Y, and a closed top boundary.
+                ivec2 p = ivec2(vec2(uv.x,1.0-uv.y)*vec2(size));
+                p.x = ((p.x % size.x)+size.x)%size.x;
+                p.y = min(p.y,size.y-1);
+                if ((texelFetch(@map,p,0).r & 1u) != 0u) add_layer(acc,@pixel_color);
+            }
+            add_layer(acc,@background);
+        }
+    ''',
     Wrap: 'uv.x = fract(uv.x + @offset);',
     Crop: 'uv = @bounds.xy + uv * (@bounds.zw - @bounds.xy);',
     Border: '''
@@ -111,6 +125,8 @@ CODE = {
 
 
 def uniforms(node):
+    if isinstance(node,CannyEdge):
+        return dict(enabled=node.enabled,show_pixels=node.show_pixels,pixel_color=node.pixel_color,background=node.background)
     if isinstance(node, (Crop, Border)):
         values = dict(enabled=node.enabled, bounds=(node.left, node.top, node.right, node.bottom))
         if isinstance(node, Border):
@@ -128,6 +144,8 @@ def uniforms(node):
 def shader_node(index, node):
     prefix = f'node_{index}_'
     declarations = []
+    if isinstance(node,CannyEdge):
+        declarations += [f'uniform usampler2D {prefix}map;',f'uniform bool {prefix}ready;']
     for name, value in uniforms(node).items():
         kind = 'bool' if isinstance(value, bool) else 'int' if isinstance(value, int) else (
             f'vec{len(value)}' if isinstance(value, tuple) else 'float')

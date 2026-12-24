@@ -9,16 +9,21 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
 from .numeric_control import NumericControl
 from .color_control import ColorControl
 from .transforms import (TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate,
-                        VariableStretch3, LayerCake, RuleOfThirds)
+                        VariableStretch3, LayerCake, RuleOfThirds, CannyEdge)
 
 
 class TransformStack(QGroupBox):
     changed = Signal(object)
     selectionChanged = Signal(int)
+    generateRequested = Signal(str)
+    reviewRequested = Signal(str)
+    keepDrawingRequested = Signal(str)
+    discardDrawingRequested = Signal(str)
 
     def __init__(self):
         super().__init__('2 · Transform stack')
         self.nodes = (Wrap(),)
+        self.max_canny_nodes=None
         layout = QVBoxLayout(self)
         picker = QHBoxLayout()
         self.type_picker = QComboBox()
@@ -67,6 +72,8 @@ class TransformStack(QGroupBox):
                 hint = 'Heights: 0 at the bottom, 1 at the top.'
             elif kind is Rotate:
                 hint = 'Positive turns rotate the image clockwise.'
+            elif kind is CannyEdge:
+                hint = 'Generate and review edge pixels and chains.'
             else:
                 hint = 'Top-left image coordinates: (0, 0) to (1, 1).'
             title = QLabel(kind.title + '\n' + hint)
@@ -92,6 +99,19 @@ class TransformStack(QGroupBox):
                 signal.connect(lambda value, name=name: self.change_parameter(name, value))
                 self.fields[kind][name] = field
                 form.addRow('' if spec.kind == 'bool' else spec.label, field)
+            if kind is CannyEdge:
+                self.canny_status=QLabel('Open an image, then Generate Edges.');self.canny_status.setWordWrap(True)
+                form.insertRow(1,self.canny_status)
+                for attr,label,signal in (
+                    ('canny_generate_button','Generate Edges…',self.generateRequested),
+                    ('canny_review_button','Review pixels and chains',self.reviewRequested),
+                    ('canny_keep_button','Keep current drawing',self.keepDrawingRequested),
+                    ('canny_discard_button','Discard drawing',self.discardDrawingRequested)):
+                    button=QPushButton(label);setattr(self,attr,button)
+                    button.clicked.connect(lambda checked=False,signal=signal:self.canny_action(signal))
+                    if attr=='canny_generate_button':form.insertRow(2,button)
+                    elif attr=='canny_review_button':form.insertRow(3,button)
+                    else:form.addRow(button)
             self.editor_pages.append(page)
             editor_layout.addWidget(page)
         # Stable handles for the original controls and their smoke checks.
@@ -105,6 +125,28 @@ class TransformStack(QGroupBox):
         self.reset_button.clicked.connect(self.reset_transform)
         layout.addWidget(self.reset_button)
         self.refresh_list(0)
+
+    def selected_canny(self):
+        row=self.list.currentRow()
+        return self.nodes[row] if 0<=row<len(self.nodes) and isinstance(self.nodes[row],CannyEdge) else None
+
+    def canny_action(self,signal):
+        node=self.selected_canny()
+        if node:signal.emit(node.drawing_id)
+
+    def update_canny(self,drawing_id,**changes):
+        for row,node in enumerate(self.nodes):
+            if isinstance(node,CannyEdge) and node.drawing_id==drawing_id:
+                self.nodes=self.nodes[:row]+(replace(node,**changes),)+self.nodes[row+1:]
+                self.update_row(row)
+                if self.list.currentRow()==row:self.select_transform(row)
+                self.changed.emit(self.nodes);return
+
+    def canny_available(self,available,maximum=None):
+        self.max_canny_nodes=maximum
+        index=self.type_picker.findData(CannyEdge)
+        self.type_picker.model().item(index).setEnabled(available)
+        self.type_picker.setItemData(index,'' if available else 'Canny Edge requires desktop OpenGL 4.3.',Qt.ToolTipRole)
 
     def refresh_list(self, selected):
         self.list.blockSignals(True)
@@ -151,6 +193,7 @@ class TransformStack(QGroupBox):
             return
         node = self.nodes[row]
         kind = type(node)
+        self.reset_button.setToolTip('Reset pixel style; keep the drawing and generation settings.' if kind is CannyEdge else 'Reset this transform’s parameters.')
         self.show_editor(TRANSFORM_TYPES.index(kind) + 1)
         controls = self.fields[kind]
         # Block every field before adjusting any limits; a different selected
@@ -190,6 +233,8 @@ class TransformStack(QGroupBox):
 
     def add_transform(self):
         kind = self.type_picker.currentData()
+        if kind is CannyEdge and self.max_canny_nodes is not None and sum(isinstance(n,CannyEdge) for n in self.nodes)>=self.max_canny_nodes:
+            self.validation_message.setText(f'This GPU supports at most {self.max_canny_nodes} Canny nodes in one stack.');return
         self.nodes += (kind(),)
         self.refresh_list(len(self.nodes) - 1)
         self.changed.emit(self.nodes)
@@ -238,4 +283,5 @@ class TransformStack(QGroupBox):
         row = self.list.currentRow()
         if 0 <= row < len(self.nodes):
             node = self.nodes[row]
-            self.replace_selected(type(node)(enabled=node.enabled))
+            self.replace_selected(CannyEdge(enabled=node.enabled,drawing_id=node.drawing_id,generation=node.generation)
+                                  if isinstance(node,CannyEdge) else type(node)(enabled=node.enabled))

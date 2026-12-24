@@ -7,7 +7,7 @@ line/projection construction, independently of the application's preparation.
 import math
 
 from tse_gpu.transforms import (Wrap, Crop, Border, CircleMask, Rotate, Polar,
-    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds)
+    SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds, CannyEdge)
 
 
 def solve(matrix, rhs):
@@ -107,6 +107,9 @@ def mapping(n, point):
 def native_mapping(n, point):
     x,y = point
     layer = None
+    if isinstance(n,CannyEdge):
+        # These stateless formula tests supply no generated drawing.
+        return point,None
     if isinstance(n, Wrap):
         x = (x+n.offset)%1
     elif isinstance(n, (Crop,Border)):

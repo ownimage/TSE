@@ -8,6 +8,7 @@ their input/output coordinates without reflecting the source or final image.
 from dataclasses import dataclass, field
 from functools import cached_property
 import math
+from uuid import uuid4
 from typing import ClassVar
 
 
@@ -184,6 +185,30 @@ class RuleOfThirds(Parameters):
         return rule_geometry(self)
 
 
+def _canny_generation():
+    # Delayed import keeps immutable transform declarations independent of GL.
+    from .pixel_graph import GraphSettings
+    return GraphSettings((512,512))
+
+
+@dataclass(frozen=True)
+class CannyEdge(Parameters):
+    title: ClassVar[str] = 'Canny Edge'
+    drawing_id: str = field(default_factory=lambda:uuid4().hex)
+    generation: object = field(default_factory=_canny_generation)
+    show_pixels: bool = True
+    pixel_color: tuple = (0.,0.,0.,1.)
+    background: tuple = (1.,1.,1.,1.)
+
+    def __post_init__(self):
+        super().__post_init__()
+        from .pixel_graph import GraphSettings
+        if not isinstance(self.drawing_id,str) or not self.drawing_id:
+            raise ValueError('Canny requires a stable drawing identifier.')
+        if not isinstance(self.generation,GraphSettings):
+            raise ValueError('Canny requires immutable generation settings.')
+
+
 @dataclass(frozen=True)
 class Parameter:
     label: str
@@ -232,6 +257,7 @@ PARAMETERS = {
         bl=number('Bottom edge at x=0'), br=number('Bottom edge at x=1'),
         lt=number('Left edge at top'), lb=number('Left edge at bottom'),
         rt=number('Right edge at top'), rb=number('Right edge at bottom')),
+    CannyEdge: dict(show_pixels=boolean('Show pixels'),pixel_color=color('Pixel color'),background=color('Background')),
 }
 
 # PictureType.getColor/setColor and JavaFX GrafittiImp reverse image rows. These

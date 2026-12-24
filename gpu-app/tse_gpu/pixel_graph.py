@@ -369,7 +369,12 @@ class PixelGraphs:
     def checkpoint(self,node_id):
         entry=self.entries.get(node_id)
         if not entry or not entry.result:return None
-        version=entry.result.clone();self.checkpoints.append(version);return version
+        return self.pin(entry.result)
+
+    def pin(self,result):
+        if self.closed or not result.valid or result.owner is not self:
+            raise ValueError('Graph version is unavailable in this context.')
+        version=result.clone();self.checkpoints.append(version);return version
 
     def restore(self,node_id,checkpoint):
         if checkpoint is not None and (not checkpoint.valid or checkpoint.owner is not self):

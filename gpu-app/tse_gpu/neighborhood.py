@@ -10,7 +10,6 @@ import struct
 import moderngl
 
 from .gl_compute import ComputeUnavailable
-from .shader_nodes import uniforms
 
 
 def f32(value):
@@ -151,6 +150,7 @@ class NeighborhoodJob:
         self.submitted = False
         self.weights = gaussian_weights(settings.radius, settings.kernel_width)
         self.stage_keys, self.buffers = {}, {}
+        self.canny_bindings = owner.renderer.capture_canny(prefix)
         try:
             for name, plane in reuse.items():
                 self.planes[name] = plane.retain()
@@ -186,6 +186,9 @@ class NeighborhoodJob:
         self.owner.cancel(self)
 
     def _dispose(self, planes=True):
+        for result in self.canny_bindings.values():
+            if result:result.release()
+        self.canny_bindings.clear()
         if self.fence:
             self.owner.gl.delete_fence(self.fence)
             self.fence = None
@@ -226,7 +229,7 @@ class NeighborhoodJob:
         if name == 'input':
             w,h = self.settings.size
             self.owner.renderer.draw(self.input_fbo, (w,h), self.prefix, self.settings.samples,
-                                     viewport=(x,y,*extent), sample_origin=(0,0))
+                                     viewport=(x,y,*extent), sample_origin=(0,0),canny_bindings=self.canny_bindings)
         else:
             if name == 'luminance':
                 program = self.owner.luminance
@@ -297,7 +300,7 @@ class NeighborhoodStages:
             raise ValueError(f'Working dimensions exceed the GPU limit ({limit}).')
         # Bypassed nodes are an effective identity, independent of their UI values.
         prefix = tuple(node for node in prefix if node.enabled)
-        values = tuple((type(node), tuple(uniforms(node).items())) for node in prefix)
+        values = self.renderer.dependency_values(prefix)
         input_key = self.renderer.source_generation, settings.size, settings.samples, values
         from .raster_canny import CannySettings, CannyRasterJob, plan
         stage_keys, groups, specifications, scratch_bytes, key = plan(settings, input_key)

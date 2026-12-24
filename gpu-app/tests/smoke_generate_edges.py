@@ -1,80 +1,113 @@
-"""Generate Edges is reachable and reviewable in the main Qt application."""
+"""Canny owns generation, pixel output and graph review in the actual Qt app."""
 from pathlib import Path
 import time
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
 from tse_gpu.app import Window,configure_opengl
-
+from tse_gpu.transforms import CannyEdge,Wrap
 
 configure_opengl();app=QApplication([]);window=Window();window.show()
 failures=[];window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append)
-
 
 def wait_for(predicate):
     deadline=time.monotonic()+45
     while not predicate():
         assert not failures,failures
-        assert time.monotonic()<deadline,'Main Generate Edges timed out'
+        assert time.monotonic()<deadline,'Canny transform generation timed out'
         app.processEvents();QTest.qWait(2)
 
+def add_canny():
+    controls=window.transform_stack
+    controls.type_picker.setCurrentIndex(controls.type_picker.findText(CannyEdge.title))
+    QTest.mouseClick(controls.add_button,Qt.LeftButton)
+    return controls.selected_canny()
 
 try:
     wait_for(lambda:window.preview.renderer is not None)
     window.load_path(str(Path(__file__).with_name('fixtures')/'canny'/'detector-default-input.png'))
-    QTest.mouseClick(window.generate_edges_button,Qt.LeftButton)
-    dialog=window.edge_dialog;assert dialog.isVisible() and window.preview_tabs.currentIndex()==2
+    controls=window.transform_stack;r=window.preview.renderer
+    assert not window.generate_edges_action.isEnabled()
+    a=add_canny();assert controls.canny_generate_button.isVisible() and window.generate_edges_action.isEnabled()
+    before=window.preview.export_image((160,128),1).tobytes()
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
+    dialog=window.canny_dialogs[a.drawing_id]
+    assert dialog.isVisible() and window.preview_tabs.currentIndex()==2
     dialog.width_input.setValue(160);dialog.height_input.setValue(128)
-    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready')
-    dialog.refresh();result=dialog.accepted;r=window.preview.renderer
-    assert result.statistics['chains']>0
-    assert r.upload_count==1 and r.readback_count==0
-    owner=r.pixel_graphs;builds=owner.counters.builds;dispatches=owner.counters.dispatches
+    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
+    draft=dialog.accepted;assert draft.statistics['chains']>0 and r.canny_result(a) is None
+    assert window.preview.export_image((160,128),1).tobytes()==before
+    owner=r.pixel_graphs;dispatches=owner.counters.dispatches
     for i in range(dialog.stage.count()):
         dialog.stage.setCurrentIndex(i);window.preview.repaint();app.processEvents()
-    dialog.region[0].setValue(.15);dialog.region[1].setValue(.1);dialog.region[2].setValue(.85);dialog.region[3].setValue(.9)
-    for tab in (0,1,2):window.preview_tabs.setCurrentIndex(tab);app.processEvents()
-    assert owner.counters.dispatches==dispatches and owner.counters.builds==builds
+    dialog.region[0].setValue(.15);dialog.region[1].setValue(.1)
+    assert owner.counters.dispatches==dispatches
     dialog.stage.setCurrentIndex(0)
     out=Path('.test-output');out.mkdir(exist_ok=True)
-    window.grab().save(str(out/'generate-edges-main.png')) # Test-only UI capture.
     dialog.grab().save(str(out/'generate-edges-dialog.png'))
-    # The review tab does not enter normal full-stack export.
-    edges_export=window.preview.export_image((160,128),1).tobytes()
-    window.preview_tabs.setCurrentIndex(1)
-    assert window.preview.export_image((160,128),1).tobytes()==edges_export
-    window.preview_tabs.setCurrentIndex(2)
-    QTest.mouseClick(dialog.keep,Qt.LeftButton);assert not dialog.isVisible()
-    window.transform_stack.edit_selected({'offset':.1})
-    assert dialog.stale and owner.counters.dispatches==dispatches and result.valid
-    window.transform_stack.edit_selected({'offset':0.})
-    assert not dialog.stale
-    # Reopening pins the exact previous GPU version; reject restores it.
-    QTest.mouseClick(window.generate_edges_button,Qt.LeftButton)
+    QTest.mouseClick(dialog.keep,Qt.LeftButton)
+    assert not dialog.isVisible() and window.preview_tabs.currentIndex()==1
+    a=controls.selected_canny();result=r.canny_result(a);assert result and result.revision==draft.revision
+    applied=window.preview.export_image((160,128),1).tobytes();assert applied!=before
+    assert a.generation.size==(160,128)
+    window.grab().save(str(out/'generate-edges-main.png'))
+    QTest.mouseClick(controls.canny_review_button,Qt.LeftButton)
+    assert window.preview_tabs.currentIndex()==2 and window.preview.canny_diagnostic[0] is result
+    assert window.preview.export_image((160,128),1).tobytes()==applied
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
     revision=result.revision;texture=result.texture('graph');chain_buffer=result.buffer('chain_pixels')
-    before=(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
+    counts=(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
     dialog.low.setValue(3);dialog.high.setValue(7)
-    wait_for(lambda:dialog.job.status=='ready' and dialog.accepted is not result)
-    assert before==(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
-    QTest.mouseClick(dialog.revert,Qt.LeftButton)
-    restored=dialog.accepted
-    assert restored.revision==revision and restored.texture('graph') is texture and restored.buffer('chain_pixels') is chain_buffer
-    assert dialog.low.value()==dialog.high.value()==1
-    assert window.preview.canny_diagnostic[0] is restored
-    QTest.mouseClick(window.generate_edges_button,Qt.LeftButton)
-    dialog.radius.setValue(2)
-    wait_for(lambda:dialog.job is not None and dialog.job.status=='pending')
+    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
+    assert counts==(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
+    assert r.canny_result(a) is result
     QTest.keyClick(dialog,Qt.Key_Escape)
-    assert not dialog.isVisible() and dialog.accepted.revision==revision
-    restored=dialog.accepted
-    # Closing with a pending draft releases it in the owning context.
-    QTest.mouseClick(window.generate_edges_button,Qt.LeftButton)
-    dialog.radius.setValue(3)
-    wait_for(lambda:dialog.job is not None and dialog.job.status=='pending')
+    restored=r.canny_result(a)
+    assert restored.revision==revision and restored.texture('graph') is texture and restored.buffer('chain_pixels') is chain_buffer
+    assert dialog.low.value()==dialog.high.value()==1 and controls.selected_canny().generation.low_threshold==1
+    # Equal integer thresholds share the graph, while precise UI values survive Apply.
+    cached_dispatches=owner.counters.dispatches
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
+    dialog.low.setValue(1.1);dialog.high.setValue(1.1)
+    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready');dialog.refresh();dialog.keep.click()
+    assert controls.selected_canny().generation.low_threshold==1.1
+    assert controls.selected_canny().generation.high_threshold==1.1 and owner.counters.dispatches==cached_dispatches
+    result=r.canny_result(a)
+    assert result.revision==revision and result.texture('graph') is texture
+    dispatches=owner.counters.dispatches
+    controls.type_picker.setCurrentIndex(controls.type_picker.findText(Wrap.title));controls.add_button.click()
+    controls.edit_selected({'offset':.2});app.processEvents()
+    assert not r.canny_stale(a,window.canny_prefix(a.drawing_id)) and owner.counters.dispatches==dispatches
+    controls.list.setCurrentRow(0);controls.edit_selected({'offset':.1});controls.list.setCurrentRow(1)
+    assert r.canny_stale(a,window.canny_prefix(a.drawing_id)) and controls.canny_keep_button.isVisible()
+    QTest.mouseClick(controls.canny_keep_button,Qt.LeftButton)
+    assert not r.canny_stale(a,window.canny_prefix(a.drawing_id)) and r.canny_result(a) is result
+    controls.list.item(1).setCheckState(Qt.Unchecked);app.processEvents()
+    assert not controls.nodes[1].enabled and r.canny_result(a) is result
+    controls.list.item(1).setCheckState(Qt.Checked)
+    controls.down_button.click();assert controls.selected_canny().drawing_id==a.drawing_id
+    controls.up_button.click();controls.reset_button.click()
+    assert controls.selected_canny().drawing_id==a.drawing_id and r.canny_result(a) is result
+    b=add_canny();assert b.drawing_id!=a.drawing_id
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
+    other=window.canny_dialogs[b.drawing_id];other.width_input.setValue(80);other.height_input.setValue(64)
+    wait_for(lambda:other.job is not None and other.job.status=='ready');other.refresh();other.keep.click()
+    b=controls.selected_canny();assert r.canny_result(b) is not result and b.generation.size==(80,64)
+    assert r.canny_result(a) is result
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton);other.radius.setValue(2)
+    wait_for(lambda:other.job is not None and other.job.status=='pending')
+    QTest.keyClick(other,Qt.Key_Escape)
+    controls.remove_button.click();assert b.drawing_id not in window.canny_dialogs and r.canny_result(b) is None
+    controls.list.setCurrentRow(1);QTest.mouseClick(controls.canny_discard_button,Qt.LeftButton)
+    assert r.canny_result(a) is None and a.drawing_id not in window.canny_dialogs
+    assert r.upload_count==1 and not failures
+    QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
+    closing=window.canny_dialogs[a.drawing_id];closing.radius.setValue(2)
+    wait_for(lambda:closing.job is not None and closing.job.status=='pending')
+    pending=closing.job
     window.preview.makeCurrent()
     try:assert r.ctx.error=='GL_NO_ERROR'
     finally:window.preview.doneCurrent()
-    window.close()
-    assert not restored.valid and r.neighborhood.counters.allocated_bytes==0 and not failures
-    print('Main Generate Edges smoke passed:',r.device)
+    window.close();assert pending.status=='cancelled' and r.neighborhood.counters.allocated_bytes==0
+    print('Canny transform generation smoke passed:',r.device)
 finally:window.close()

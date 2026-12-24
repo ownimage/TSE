@@ -1,30 +1,85 @@
 # Step 3 — GPU pixel graph, ordered chains, and visible generation
 
-Step 3 of `canny-edge-plan.md` is implemented. **Open an image and click Generate
-Edges… in the main application** (button, menu, or Ctrl+E). The Edges tab displays the generated drawing in
-the existing preview. The dialog selects raw edges, construction/thinning/cleanup
+Step 3 of `canny-edge-plan.md` is implemented. **Open an image, add Canny Edge
+from the transform picker, and click Generate Edges… in that node's controls.**
+Apply commits cleaned-pixel output to normal preview and PNG export. The Canny
+graph tab reviews raw edges, construction/thinning/cleanup
 stages, nodes and loops, component colors, and ordered-chain colors. It includes
 detector controls, working dimensions, view bounds, progress, Cancel draft,
-Keep and close, and Cancel and restore.
+Apply, and Cancel and restore. Canny → Generate Edges / Ctrl+E operates on the
+selected Canny node.
 
-Generation samples the **complete current transform stack** as its upstream
+Generation samples **only the stack before that Canny node** as its upstream
 input. View bounds crop the full working map for inspection; histogram,
-neighborhoods and connectivity still include the full grid. Before/After and
-normal PNG export retain their image-stack behavior. The Edges tab is a drawing
-review surface: curve fitting and styled inverse-sampling evaluation are the
-next milestones. It is not an unfinished transform in the public picker.
+neighborhoods and connectivity still include the full grid. Applied generated
+pixels are evaluated inside inverse sampling at each output subsample, alongside
+the normal Before/After and full-stack PNG paths. Graph review is node-local.
+The current Canny transform implements pixel output; fitted styled curves and
+editing remain subsequent milestones.
 
-![Main-app ordered chain review](ui/gpu-generate-edges-main.png)
+![Canny transform and applied pixel output](ui/gpu-generate-edges-main.png)
 
 [Generate Edges dialog screenshot](ui/gpu-generate-edges-dialog.png)
 
 The preview, source texture, framebuffer and context are shared with the main
 app. No second source upload, GL widget, image readback, or Java runtime is needed.
 The first generation can display an explicitly labelled draft raster while the
-graph computes. Only a completed graph becomes the accepted drawing. Closing
-with Keep retains it; Cancel restores the exact opening graph version and
-generation controls. Stack changes outside the dialog mark the drawing stale;
-reopening generation updates it. Source replacement clears the live review.
+graph computes. Only Apply changes the transform's committed drawing; complete
+drafts remain private to graph review. Cancel restores the exact opening graph
+version and generation controls. Upstream/source changes retain the drawing and
+mark its provenance stale; Generate Edges or Keep current drawing resolves it.
+
+## Canny transform integration
+
+Generation belongs to the **Canny Edge** transform and its selected-node
+controls. Each immutable node has a stable drawing ID and independent generation
+settings. Its context-owned committed graph is separate from the generation draft.
+Precise requested settings survive Apply even when rounded thresholds reuse an
+existing GPU result; controls and immutable resource provenance remain separate.
+Repeated Canny nodes do not share drawings or detector controls. Moving a node
+preserves its identity; removing/discarding it releases its assets and work.
+Reset changes pixel style defaults and preserves drawing/generation settings/Use.
+
+The implemented controls are Show pixels, pixel RGBA, background RGBA, Generate
+Edges, Review pixels and chains, explicit Keep current drawing on stale input,
+and Discard drawing. No curves, brush tools or unavailable style controls are
+advertised as functional. An empty node contributes nothing until a drawing is
+applied. With an applied drawing, its cleaned edge texture is sampled directly
+in the composed fragment evaluator at each final subpixel; no source-sized styled
+image is rasterized for downstream transforms. The native lookup uses Java Y-up
+integer point coordinates, horizontal repeat, bounded Y and its closed top
+boundary. Pixel and background contributions each enter the premultiplied
+accumulator once. A transparent background preserves upstream content. This
+explicit pixel behavior does not port the legacy accumulation defect or claim
+the remaining White Fade/line/shadow evaluator is complete.
+
+Normal preview/export binds committed versions. Draft generation never changes
+them before Apply. Cancel preserves exactly the same committed GPU objects and
+restores the opening private graph cache. Pixel color/background/Show pixels and
+Use update uniforms without graph work; output dimensions, view size and downstream
+edits do not redetect. A graph with changed upstream/source provenance stays
+visible, but export requires Generate Edges or the explicit Keep current drawing
+choice. Keep acknowledges the current input while retaining original provenance
+and all payload/identity data. Source replacement keeps committed drawing pins.
+
+Later Canny generation can evaluate earlier Canny output in its upstream prefix.
+Cache signatures include those applied revisions and style values. A generation
+job pins the exact upstream Canny versions at request time and uses those bindings
+for every input tile, even if another drawing is committed meanwhile. This avoids
+mixed-version working images and releases the pins with the existing job/fence
+lifecycle. Shader/texture ownership stays in the one current GL context. The
+fragment texture-unit limit is checked explicitly; there is one tiny four-byte
+empty integer texture for ungenerated nodes, not another source-image upload.
+
+Six integration tests independently verify native orientation, supersampling,
+downstream composition, alpha/mask ordering, two Canny nodes, single-uniform style/
+Use changes, stale-input choices/source retention, frozen upstream generation
+bindings, independent node IDs, and sampler capacity failure. The main Qt smoke
+test exercises picker-to-node generation/Apply, private drafts, all graph stages,
+two independent drawings/settings, move/reset/bypass/discard/removal, stale input,
+and exact Escape cancellation. The full suite now has **85 tests** and five Qt
+smoke suites. The underlying graph algorithms and original Java captures remain
+unchanged by this integration.
 
 ## Audited cleanup and ordering
 
@@ -243,10 +298,10 @@ pending work. Its explicit UI screenshots are test-only.
 .\.venv\Scripts\python.exe tools/benchmark_graph.py
 ```
 
-The delivery plan now brings each useful review surface into the main app as its
-algorithm is completed: fitted-line/curve inspection in step 4, styled Canny
-sampling/picker integration in step 5, editing tools in step 6, and persistence/
+The delivery plan now brings each useful review surface into the Canny transform as its
+algorithm is completed: fitted-line/curve inspection in step 4, styled geometry
+sampling in step 5, editing tools in step 6, and persistence/
 remaining integration in step 7. New visible features should not wait for step 7.
 
-Windows RTX 4090 validation passed **79 unit/GPU tests and all five Qt smoke
+Windows RTX 4090 validation passed **85 unit/GPU tests and all five Qt smoke
 suites**. Java application sources, captured fixtures and dependencies are unchanged.

@@ -3,6 +3,9 @@
 Status: steps 0–3 are implemented. See [step 1 results and memory review](canny/step-1.md),
 [step 2 GPU raster Canny results](canny/step-2.md), and [step 3 graph/visible generation](canny/step-3.md).
 Bézier fitting, styling, editing, and persistence remain subsequent milestones.
+Step 3's integration now lives in a functional Canny Edge transform: node-owned
+generation, applied pixel output, and graph review. See the
+[transform integration addendum](canny/step-3.md#canny-transform-integration).
 See the [milestone 0 review package](canny/README.md) for executable fixtures,
 baseline images, control/editor contracts, and discrepancies requiring review.
 The Java application remains the behavior reference and stays intact.
@@ -183,8 +186,8 @@ deltas/checkpoints with a stated history budget, not a full map copy per stroke.
 Each milestone is a separate reviewable change. Intermediate diagnostic views do
 not make an unfinished Canny transform appear complete in the public picker.
 Useful review surfaces enter the main application as soon as their algorithms
-work. Generate Edges and its stage/chain views are available now; step 4 adds
-fitted-line/curve inspection, step 5 adds styled sampling/picker integration,
+work. Canny Edge now owns Generate Edges, pixel output and stage/chain review;
+step 4 adds fitted-line/curve inspection, step 5 extends the transform with styled geometry,
 step 6 adds editing, and step 7 completes persistence and remaining integration.
 
 ### 0. Capture the contract and representative examples
@@ -246,9 +249,10 @@ threshold edits reuse gradients/suppression; cancellation publishes no partial m
 
 ### 3. Build the GPU pixel graph and ordered chains
 
-- Bring Generate Edges into the main app now, using its existing preview/context;
+- Put Generate Edges inside each Canny Edge transform now, using the existing preview/context;
   expose raw/cleaned pixels, nodes, components and colored ordered chains for
   review, with generation progress/cancel and exact opening-checkpoint restore.
+  Applied cleaned pixels must compose with downstream maps and normal PNG export.
 - Implement the audited thinning, node classification, bridge/bristle cleanup,
   lone-node handling, chain extraction, loop detection, and node adjacency.
   Fit-dependent chain merging follows in milestone 4. Separate detector output
@@ -292,8 +296,8 @@ quality against Java before building the complete editor around it.
 
 ### 5. Render styled geometry inside inverse sampling
 
-- Add the functional Canny transform to the main picker alongside its implemented
-  styled evaluator and generation/review controls; do not defer initial use to step 7.
+- Extend the existing Canny transform's pixel evaluator with fitted styled geometry;
+  keep generation/review integrated and do not defer visible use to step 7.
 - Build a GPU spatial index over segment bounds. At each mapped output subsample,
   inspect nearby candidates and calculate distance to lines/quadratic Béziers.
   Evaluate valid stationary points and endpoints robustly; handle degenerate

@@ -15,6 +15,7 @@ from .transform_controls import TransformStack
 from .output_settings import OUTPUT_PRESETS
 from .overlay_canvas import OverlayCanvas
 from .overlay_controls import guides
+from .transforms import CannyEdge
 
 
 def configure_opengl():
@@ -181,10 +182,12 @@ class Window(QMainWindow):
         self.resize(1160, 760)
         self.preview = Preview()
         self.preview.ready.connect(lambda device: self.statusBar().showMessage(f'GPU: {device} · Open an image to begin'))
+        self.preview.ready.connect(self.gpu_ready)
         self.preview.failed.connect(self.gpu_error)
         self.source = None
         self.source_size = None
         self.last_saved_size = None
+        self.canny_dialogs={}
 
         panel = QWidget()
         panel.setFixedWidth(310)
@@ -206,11 +209,10 @@ class Window(QMainWindow):
         self.transform_stack.changed.connect(self.change_transforms)
         self.preview.transforms = self.transform_stack.nodes
         stack.addWidget(self.transform_stack)
-        self.generate_edges_button=QPushButton('Generate Edges…')
-        self.generate_edges_button.setEnabled(False)
-        self.generate_edges_button.clicked.connect(self.generate_edges)
-        stack.addWidget(self.generate_edges_button)
-        self.edge_dialog=None
+        self.transform_stack.generateRequested.connect(self.generate_edges)
+        self.transform_stack.reviewRequested.connect(self.review_canny)
+        self.transform_stack.keepDrawingRequested.connect(self.keep_canny)
+        self.transform_stack.discardDrawingRequested.connect(self.discard_canny)
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
@@ -283,7 +285,8 @@ class Window(QMainWindow):
         self.preview_tabs = QTabBar()
         self.preview_tabs.addTab('Before')
         self.preview_tabs.addTab('After')
-        self.preview_tabs.addTab('Edges')
+        self.preview_tabs.addTab('Canny graph')
+        self.preview_tabs.setTabEnabled(2,False)
         self.preview_tabs.setCurrentIndex(1)
         comparison.addWidget(self.preview_tabs)
         self.comparison_label = QLabel()
@@ -309,7 +312,14 @@ class Window(QMainWindow):
         self.generate_edges_action=QAction('Generate Edges…',self)
         self.generate_edges_action.setShortcut('Ctrl+E');self.generate_edges_action.setEnabled(False)
         self.generate_edges_action.triggered.connect(self.generate_edges)
-        self.menuBar().addAction(self.generate_edges_action)
+        self.canny_menu=self.menuBar().addMenu('Canny')
+        self.canny_menu.addAction(self.generate_edges_action)
+        self.update_canny_controls()
+
+    def gpu_ready(self,*_):
+        self.transform_stack.canny_available(self.preview.renderer.ctx.version_code>=430,
+            self.preview.renderer.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']-1)
+        self.update_canny_controls()
 
     def gpu_error(self, message):
         self.save_button.setEnabled(False)
@@ -317,33 +327,94 @@ class Window(QMainWindow):
 
     def change_transforms(self, nodes):
         self.preview.transforms = nodes
-        if self.edge_dialog:
-            self.edge_dialog.upstream_changed()
+        live={n.drawing_id for n in nodes if isinstance(n,CannyEdge)}
+        for uid in tuple(self.canny_dialogs):
+            if uid not in live:self.canny_dialogs.pop(uid).dispose()
+        for dialog in self.canny_dialogs.values():
+            if self.preview.renderer and self.source:dialog.upstream_changed()
         self.update_comparison()
 
-    def generate_edges(self):
-        if not self.source:return
+    def canny_node(self,drawing_id):
+        return next(n for n in self.transform_stack.nodes if isinstance(n,CannyEdge) and n.drawing_id==drawing_id)
+
+    def canny_prefix(self,drawing_id):
+        nodes=self.transform_stack.nodes
+        return nodes[:next(i for i,n in enumerate(nodes) if isinstance(n,CannyEdge) and n.drawing_id==drawing_id)]
+
+    def canny_dialog(self,drawing_id):
+        if drawing_id not in self.canny_dialogs:
+            from .generate_edges import GenerateEdgesDialog
+            dialog=GenerateEdgesDialog(self,drawing_id)
+            self.canny_dialogs[drawing_id]=dialog
+            dialog.changed.connect(self.update_edge_view)
+        return self.canny_dialogs[drawing_id]
+
+    def generate_edges(self,drawing_id=None):
+        node=self.transform_stack.selected_canny()
+        if isinstance(drawing_id,str):node=self.canny_node(drawing_id)
+        if not self.source or node is None:return
         try:
-            if self.edge_dialog is None:
-                from .generate_edges import GenerateEdgesDialog
-                self.edge_dialog=GenerateEdgesDialog(self)
-                self.edge_dialog.changed.connect(self.update_edge_view)
-            self.edge_dialog.begin()
+            dialog=self.canny_dialog(node.drawing_id);dialog.begin()
             self.preview_tabs.setCurrentIndex(2);self.update_edge_view()
         except Exception as exc:QMessageBox.critical(self,'Could not generate edges',str(exc))
 
+    def review_canny(self,drawing_id):
+        self.canny_dialog(drawing_id)
+        self.preview_tabs.setCurrentIndex(2);self.update_edge_view()
+
+    def keep_canny(self,drawing_id):
+        node=self.canny_node(drawing_id)
+        self.preview.renderer.keep_canny(node,self.canny_prefix(drawing_id))
+        self.update_canny_controls();self.update_edge_view()
+
+    def discard_canny(self,drawing_id):
+        dialog=self.canny_dialogs.pop(drawing_id,None)
+        if dialog:dialog.dispose()
+        else:
+            self.preview.makeCurrent()
+            try:self.preview.renderer.remove_canny(drawing_id)
+            finally:self.preview.doneCurrent()
+        for other in self.canny_dialogs.values():other.upstream_changed()
+        self.update_canny_controls();self.update_edge_view();self.preview.update()
+
+    def update_canny_controls(self):
+        if not hasattr(self,'generate_edges_action'):return
+        node=self.transform_stack.selected_canny();renderer=self.preview.renderer
+        available=bool(node and self.source and renderer and renderer.ctx.version_code>=430)
+        self.generate_edges_action.setEnabled(available);self.canny_menu.setEnabled(node is not None)
+        controls=self.transform_stack;controls.canny_generate_button.setEnabled(available)
+        result=renderer.canny_result(node) if node and renderer else None
+        stale=bool(result and renderer.canny_stale(node,self.canny_prefix(node.drawing_id)))
+        controls.canny_review_button.setEnabled(result is not None)
+        controls.canny_discard_button.setEnabled(result is not None)
+        controls.canny_keep_button.setVisible(stale)
+        if result:
+            s=result.statistics
+            text=f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains"
+            if stale:text+='\nInput changed. Generate Edges or Keep current drawing.'
+        else:text='Generate Edges to create this transform’s drawing.' if available else 'Open an image to generate edges. OpenGL 4.3 is required.'
+        controls.canny_status.setText(text)
+
     def update_edge_view(self):
+        self.update_canny_controls()
         if self.preview_tabs.currentIndex()!=2:return
-        self.preview.canny_diagnostic=self.edge_dialog.view() if self.edge_dialog else None
-        self.comparison_label.setText(self.edge_dialog.status.text() if self.edge_dialog else 'Generate Edges to review pixels and chains.')
+        node=self.transform_stack.selected_canny()
+        dialog=self.canny_dialogs.get(node.drawing_id) if node else None
+        self.preview.canny_diagnostic=dialog.view() if dialog else None
+        self.comparison_label.setText(dialog.status.text() if dialog and dialog.session else self.transform_stack.canny_status.text())
         self.preview.update()
 
     def update_comparison(self, cancel=False):
+        selected_canny=self.transform_stack.selected_canny()
+        self.preview_tabs.setTabEnabled(2,selected_canny is not None)
+        if self.preview_tabs.currentIndex()==2 and selected_canny is None:
+            self.preview_tabs.setCurrentIndex(1);return
+        self.update_canny_controls()
         edges=self.preview_tabs.currentIndex()==2
         self.comparison_scope.setEnabled(not edges);self.show_guides.setEnabled(not edges)
         if edges:
             self.preview.overlay.set_scene(None,'after',False,cancel)
-            self.overlay_hint.setText('Review pixels, nodes and ordered chains here. Save PNG uses the image transform stack.')
+            self.overlay_hint.setText('Node-local graph review. Save PNG includes applied Canny pixels from the complete transform stack.')
             self.update_edge_view();return
         self.preview.canny_diagnostic=None
         nodes = self.transform_stack.nodes
@@ -416,10 +487,7 @@ class Window(QMainWindow):
                 self.use_original_size()
                 self.original_size_button.setEnabled(True)
             self.source = Path(path)
-            available=self.preview.renderer.ctx.version_code>=430
-            self.generate_edges_button.setEnabled(available);self.generate_edges_action.setEnabled(available)
-            self.generate_edges_button.setToolTip('Review pixels, nodes and ordered chains.' if available else 'Generate Edges requires desktop OpenGL 4.3.')
-            if self.edge_dialog:self.edge_dialog.source_changed()
+            for dialog in self.canny_dialogs.values():dialog.source_changed()
             self.source_label.setText(f'{self.source.name}\n{image.width} × {image.height}')
             self.update_comparison(cancel=True)
             self.save_button.setEnabled(True)
@@ -448,7 +516,7 @@ class Window(QMainWindow):
             QApplication.restoreOverrideCursor()
 
     def closeEvent(self, event):
-        if self.edge_dialog:self.edge_dialog.shutdown()
+        for dialog in self.canny_dialogs.values():dialog.shutdown()
         self.preview.cleanup()
         super().closeEvent(event)
 

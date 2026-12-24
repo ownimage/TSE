@@ -4,7 +4,7 @@ from collections import OrderedDict
 import math
 import moderngl
 
-from .transforms import TRANSFORM_TYPES
+from .transforms import TRANSFORM_TYPES, CannyEdge
 from .shader_nodes import shader_node, uniforms
 
 
@@ -31,6 +31,8 @@ class Renderer:
         self._compute = None
         self._neighborhood = None
         self._pixel_graphs = None
+        self._canny_drawings = {}
+        self._empty_canny = None
         self._diagnostic = None
         self._prepare_stack(())
 
@@ -58,10 +60,56 @@ class Renderer:
             self._pixel_graphs=PixelGraphs(self)
         return self._pixel_graphs
 
+    def canny_result(self,node):
+        asset=self._canny_drawings.get(node.drawing_id)
+        return asset[0] if asset and asset[0].valid else None
+
+    def dependency_values(self,nodes):
+        values=[]
+        for node in nodes:
+            if not node.enabled:continue
+            item=(type(node),tuple(uniforms(node).items()))
+            if isinstance(node,CannyEdge):
+                result=self.canny_result(node)
+                item+=(node.drawing_id,result.revision if result else None)
+            values.append(item)
+        return tuple(values)
+
+    def canny_input(self,prefix):
+        return self.source_generation,self.dependency_values(prefix)
+
+    def commit_canny(self,node,result):
+        pinned=self.pixel_graphs.pin(result)
+        old=self._canny_drawings.get(node.drawing_id)
+        self._canny_drawings[node.drawing_id]=(pinned,(result.input_key[0],result.input_key[3]))
+        if old:old[0].release()
+
+    def canny_stale(self,node,prefix):
+        asset=self._canny_drawings.get(node.drawing_id)
+        if not asset:return False
+        current=self.canny_input(prefix)
+        original=asset[0].input_key[0],asset[0].input_key[3]
+        return current!=asset[1] and current!=original
+
+    def keep_canny(self,node,prefix):
+        asset=self._canny_drawings.get(node.drawing_id)
+        if asset:self._canny_drawings[node.drawing_id]=(asset[0],self.canny_input(prefix))
+
+    def remove_canny(self,drawing_id):
+        old=self._canny_drawings.pop(drawing_id,None)
+        if old:old[0].release()
+        if self._pixel_graphs:self._pixel_graphs.release_node(drawing_id)
+
+    def capture_canny(self,nodes):
+        return {n.drawing_id:self.canny_result(n).clone() if self.canny_result(n) else None
+                for n in nodes if isinstance(n,CannyEdge) and n.enabled}
+
     def _prepare_stack(self, transforms):
         topology = tuple(type(node) for node in transforms)
         if any(kind not in TRANSFORM_TYPES for kind in topology):
             raise ValueError('Unsupported transform type.')
+        if sum(kind is CannyEdge for kind in topology)+1>self.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']:
+            raise ValueError('This stack exceeds the GPU texture-unit limit for Canny drawings.')
         if topology == self._topology:
             return
         if topology in self._pipelines:
@@ -82,6 +130,9 @@ class Renderer:
         try:
             vao = self.ctx.vertex_array(program, [])
             program['source_image'].value = 0
+            unit=1
+            for i,node in enumerate(transforms):
+                if isinstance(node,CannyEdge):program[f'node_{i}_map'].value=unit;unit+=1
         except Exception:
             program.release()
             raise
@@ -124,7 +175,7 @@ class Renderer:
             self._uniforms[name] = value
             self.uniform_writes += 1
 
-    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None, *, sample_origin=None):
+    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None, *, sample_origin=None,canny_bindings=None):
         if self.texture is None:
             raise RuntimeError('Open an image first.')
         if samples not in range(1, 9):
@@ -134,9 +185,19 @@ class Renderer:
         self.ctx.viewport = viewport or (0, 0, *size)
         self.ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
         self.texture.use(0)
+        unit=1
         for index, node in enumerate(transforms):
             for name, value in uniforms(node).items():
                 self._set(f'node_{index}_{name}', value)
+            if isinstance(node,CannyEdge):
+                result=self.canny_result(node) if canny_bindings is None else canny_bindings.get(node.drawing_id)
+                ready=result is not None and result.valid
+                self._set(f'node_{index}_ready',ready)
+                if ready:result.texture('cleaned').use(unit)
+                else:
+                    if self._empty_canny is None:self._empty_canny=self.ctx.texture((1,1),1,b'\0\0\0\0',dtype='u4')
+                    self._empty_canny.use(unit)
+                unit+=1
         self._set('output_size', tuple(float(n) for n in size))
         self._set('viewport_origin', tuple(float(n) for n in (sample_origin if sample_origin is not None else self.ctx.viewport[:2])))
         self._set('samples_per_axis', samples)
@@ -145,6 +206,9 @@ class Renderer:
 
     def export_rgba(self, size, transforms=(), samples=1):
         """One output-sized FBO, N*N evaluations/pixel, one final GPU readback."""
+        for i,node in enumerate(transforms):
+            if isinstance(node,CannyEdge) and node.enabled and self.canny_stale(node,transforms[:i]):
+                raise ValueError('Canny Edge drawing has changed input. Choose Generate Edges or Keep current drawing in its controls.')
         limit = min(self.ctx.info['GL_MAX_TEXTURE_SIZE'], self.ctx.info['GL_MAX_RENDERBUFFER_SIZE'])
         if min(size) < 1 or max(size) > limit:
             raise ValueError(f'Output dimensions must be between 1 and {limit}.')
@@ -210,6 +274,9 @@ class Renderer:
         vao.render(mode=moderngl.TRIANGLES,vertices=3)
 
     def release(self):
+        for result,_ in self._canny_drawings.values():result.release()
+        self._canny_drawings.clear()
+        if self._empty_canny:self._empty_canny.release();self._empty_canny=None
         if self._diagnostic:
             program,vao=self._diagnostic
             vao.release();program.release();self._diagnostic=None

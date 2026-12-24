@@ -186,13 +186,13 @@ node is exposed yet. Original Java sources/dependencies/milestone 0 fixtures rem
 unchanged. A separate `canny-raster-solid.json` fixture captures the demonstrated
 28 corner-border candidates on bright 83x71 solids; preserve these legacy bounds.
 
-Step 3 adds `tse_gpu/pixel_graph.py`, graph compute shaders and the main-app
-Generate Edges button/menu/Ctrl+E. Its Edges tab uses the same Preview, source
+Step 3 adds `tse_gpu/pixel_graph.py`, graph compute shaders and node-owned
+Generate Edges controls inside the Canny Edge transform. Its Canny graph tab uses the same Preview, source
 texture and GL context for raw, constructed, thinned, cleaned, node/loop,
-component and colored chain views. Generation samples the complete current stack;
-normal PNG export remains the image stack until styled Canny evaluation is added.
+component and colored chain views. Generation samples only the node's upstream stack;
+applied cleaned-pixel output is evaluated per final subsample in normal preview/export.
 Useful features must enter this main review UI as they become available: fitted
-line/curve review in step 4, styled sampling/picker integration in step 5, tools in
+line/curve review in step 4, styled geometry sampling in step 5, tools in
 step 6, persistence/remaining integration in step 7. Do not postpone visible work.
 
 GPU cleanup preserves ordered setEdge construction and recursive thinning using
@@ -227,8 +227,32 @@ batches-per-paint scheduling adds latency. See `gpu-app/docs/canny/step-3.md` an
 the benchmark capture. Every resumed dispatch rebinds all resources/uniforms, since
 preview and other jobs share the context. Check 256-thread workgroups and seven
 compute SSBO bindings/blocks. Production reads compact statuses/counts only.
-Run the 79-test suite and five smoke tests, including `tests.smoke_generate_edges`.
+Run the 85-test suite and five smoke tests, including `tests.smoke_generate_edges`.
 Original Java sources, dependencies and captured fixtures remain unchanged.
+
+Canny Edge is now a functional pixel-output transform in the picker. Generate
+Edges, graph review, Keep current drawing and Discard drawing live in its selected
+controls; the Canny menu/Ctrl+E acts only on the selected Canny node. Do not put
+generation back in a standalone/global drawing workflow. Every node has its own
+stable drawing ID and immutable GraphSettings. Reset preserves those and Use;
+style controls reset separately from explicit drawing discard. Applied assets
+are pinned independently from private graph drafts: Apply commits, Cancel restores
+the exact opening checkpoint, and neither pending nor completed drafts enter
+normal preview/export. Source/upstream changes retain assets and mark provenance
+stale; export requires Generate Edges or explicit Keep current drawing. Downstream
+edits do not redetect. Keep retains original generation metadata and acknowledges
+current input separately. Pixel/background RGBA each contribute once; transparent
+background overlays upstream content. Curves, White Fade, line styles and editing
+remain subsequent work. Do not claim complete styled Canny compatibility.
+
+Renderer dependency keys include applied upstream Canny revisions and styles.
+Neighborhood jobs pin those exact versions and bind them throughout all input
+tiles; later commits must not create mixed-version working grids. Tiny empty-map
+binding is four bytes, independent of the one persistent source texture. Check
+fragment sampler capacity before compilation. The six new transform tests cover
+independent pixel/alpha composition, orientation, supersampling, repeated nodes,
+uniform-only style/Use edits, source retention/stale choice and frozen upstream
+bindings. The Qt generation smoke covers the actual node-owned workflow.
 
 ## Implemented GPU features and verification
 
@@ -260,7 +284,7 @@ in the left panel. Whole-stack guides are hidden unless the selected node's loca
 coordinates match that view (first node Before / last node After).
 `transforms.py`: immutable state and parameter descriptions for Wrap, Crop,
 Border, CircleMask, Rotate, Polar, SquarePolar, SoftSquarePolar, LayerCake,
-QuadSpace, VariableStretch3 and RuleOfThirds, independent of Qt/GL resources.
+QuadSpace, VariableStretch3, RuleOfThirds and Canny Edge, independent of Qt/GL resources.
 The base `Parameters.enabled` flag is keyword-only to preserve positional
 constructors. It is a per-node boolean uniform guarding the whole shader block,
 including mask colors and coordinate conversion. Toggling Use writes one uniform

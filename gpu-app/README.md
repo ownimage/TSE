@@ -5,13 +5,16 @@ the parent project; this app does not call its renderers.
 
 CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
-baselines and a test-only exporter; CannyEdge is not yet available in this app.
+baselines and a test-only exporter. **Canny Edge** is available in the transform
+picker with generated pixel output and graph review; curve fitting/styling and
+pixel/chain editing remain later milestones.
 Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
 `python -m tse_gpu.canny_diagnostics path/to/image.png` (OpenGL 4.3 required).
 Step 3 adds GPU cleanup, compact pixel graphs and ordered chains, and makes them
-visible in the main app through **Generate Edges… / Ctrl+E** and the **Edges** tab.
+visible through each **Canny Edge** node's **Generate Edges…** controls and
+**Canny graph** tab. Applied pixels participate in preview and PNG export.
 See the [graph implementation, checkpoint and performance report](docs/canny/step-3.md).
 
 ## Run on Windows
@@ -63,17 +66,25 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 5. Save PNG (Ctrl+Shift+S). Transparency is preserved; the preview checkerboard
    is excluded from output. PNG files include the chosen DPI metadata.
 
-**Generate Edges…** (button, menu, or Ctrl+E) opens the detector dialog using the
-complete current transform stack. The Edges tab reviews raw/cleaned pixels, nodes,
-loops, components and colored ordered chains in the same GPU preview. Change
-working dimensions/detector controls to regenerate; view bounds zoom into the full
-map without regenerating. **Keep and close** retains the completed result;
-**Cancel draft** stops generation; **Cancel and restore** returns the exact
-opening drawing and detector controls. Stack changes outside the dialog mark the
-review stale. The dialog defaults to 512²; its full diagnostic graph needs more
-memory than raster detection alone, so 2048² exceeds the normal 256 MiB budget.
-Curve fitting, styling and the Canny transform evaluator are later steps.
-Normal PNG saving currently exports the image transform stack.
+Add **Canny Edge** from the transform picker and click **Generate Edges…** in
+its controls (or Canny → Generate Edges / Ctrl+E while that node is selected).
+Generation samples only that node's upstream stack. Use **Apply** to commit the
+drawing: its cleaned pixels appear in After and PNG export. Pixel color,
+background RGBA and Show pixels are live controls; a transparent background
+overlays the upstream image. Use **Review pixels and chains** for raw/cleaned
+pixels, nodes, loops, components and colored ordered chains in **Canny graph**.
+Graph review is independent of the normal image output.
+
+Each Canny node owns its drawing and generation settings. **Cancel draft** stops
+generation; **Cancel and restore** restores the exact opening checkpoint.
+Drafts never enter normal preview/export before Apply. Upstream/source changes
+retain the drawing and mark it stale: choose **Generate Edges** or **Keep current
+drawing** before export. Downstream changes, colors, preview size and output
+settings do not regenerate edges. Reset preserves drawing identity, generation
+settings and Use; **Discard drawing** clears it explicitly. Until generation is
+applied, a Canny node passes its input through. Generation defaults to 512²;
+2048² graph work exceeds the normal 256 MiB budget. Curves and editing are later
+milestones; current output consists of generated pixels.
 
 ## Before / After and image controls
 
@@ -128,6 +139,7 @@ and mask/color evaluation without rebuilding the shader or uploading the source.
 | Horizontal wrap | Legacy Rotate's linear branch: `x = (x + offset) mod 1`. 0.25 moves content left by a quarter. The initial stack has one wrap at zero. |
 | Crop | Maps the selected left/top/right/bottom rectangle over the whole output. Defaults to the central 80%; 0/0/1/1 selects the whole input. |
 | Border | Fits the input inside the selected rectangle and paints the surrounding border with an RGBA color. |
+| Canny Edge | GPU raster detection, cleanup, nodes/loops and ordered chains. Generate Edges belongs to each node; Apply enables sampled cleaned-pixel output with pixel/background colors. Graph stages are reviewable in the same preview. |
 | Circle Mask | Colored circular surround, with legacy diameter and blend behavior. The blend ring transitions into the color; it is not just a transparent raster mask. |
 | Rotate | Point rotation or horizontal wrap, free turns or quarter-turn presets, Extend scaling, and an out-of-bounds RGBA color. Positive point rotation is clockwise on screen. Initially uses point rotation. |
 | Polar | Circular polar sampling with rotation and outside-circle color. Zero angle starts at the top and advances clockwise; radius samples from source bottom towards source top. |
@@ -235,8 +247,9 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 79 tests, including eight captured Canny contract tests,
-nine real-GL neighborhood tests, eleven raster Canny tests and six graph tests.
+The full suite now has 85 tests, including eight captured Canny contract tests,
+nine real-GL neighborhood tests, eleven raster Canny tests, six graph tests and
+six Canny transform integration tests.
 `smoke_neighborhood` checks the Qt 4.3 context,
 asynchronous tile scheduling, cache reuse, cancellation, FBO restoration and cleanup.
 Its explicit texture reads are test-only. See the step 1 report for benchmark and
@@ -244,9 +257,10 @@ smaller-device validation instructions. `smoke_canny` checks the internal viewer
 every diagnostic stage, coalesced edits, cache reuse, region display, cancellation
 during connectivity, and cleanup. The step 2 report records full-raster benchmarks
 and replacement-memory limits.
-`smoke_generate_edges` exercises the main application action/dialog and every
-graph review stage, preview tabs, view bounds, threshold reuse, exact checkpoint
-restore and cleanup with pending work. The graph tests compare ten Java topology
+`smoke_generate_edges` adds Canny through the picker and exercises node-owned
+generation, Apply/export, private drafts, every graph view, two independent nodes,
+prefix scope, threshold reuse, exact checkpoint restore, stale-input choice,
+move/reset/Use/discard/removal and resource cleanup. The graph tests compare ten Java topology
 captures and independently check link coverage, CSR adjacency, components, long
 paths, dispatch interleaving and exact checkpoint branches. Step 3 records the
 substantial cost of preserving ordered cleanup on dense noise; warm throughput
@@ -254,13 +268,15 @@ timings do not predict Qt's two-batches-per-paint latency.
 
 ## Current scope
 
-All registered legacy transforms except Woodcut and CannyEdge have an implemented
-GPU equivalent; Output's functionality lives in the output panel. Complete Canny
+The legacy coordinate/mask transforms have GPU equivalents; Output's functionality
+lives in the output panel. Complete Canny
 raster detection is implemented, including optional histogram/remap,
 Gaussian derivatives, interpolated suppression, and hysteresis to convergence.
 It has cached GPU resources, bounded dispatch, cancellation, diagnostics, and
 OpenGL 4.3 capability checks. GPU pixel graph cleanup, nodes, loops and compact
-ordered chains are also implemented and visible through Generate Edges. Exact
+ordered chains are implemented in Canny Edge, with generation and graph review
+inside the transform's workflow. Cleaned-pixel sampling composes with downstream
+transforms per output subsample and participates in normal preview/export. Exact
 checkpoint restore pins completed GPU versions. The 256 MiB payload budget
 includes accepted/pending/retired/pinned resources; 2048² graph generation exceeds it.
 Fitting/segment/vector editing and styling, Woodcut and project
