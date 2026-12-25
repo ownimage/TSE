@@ -82,7 +82,7 @@ class GraphJob:
         self.owner,self.node_id,self.generation=owner,node_id,generation
         self.prefix,self.settings,self.raster_job=prefix,settings,raster_job
         self.graph_key=('pixel-graph-v1',raster_job.key,settings.legacy_build,settings.max_graph_batches)
-        self.key=(self.graph_key,'fit-v1',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
+        self.key=(self.graph_key,'fit-v2',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
         self.status,self.error,self.result='pending','',None
         self.planes,self.buffers,self.scratch={},{},{}
         self.fence,self.submitted=None,False
@@ -282,12 +282,14 @@ class GraphJob:
     def _run(self):
         if self.reuse:
             self.planes={k:v.retain() for k,v in self.reuse.planes.items()}
-            self.buffers={k:v.retain() for k,v in self.reuse.buffers.items() if not k.startswith(('fit_','line_'))}
+            self.buffers={k:v.retain() for k,v in self.reuse.buffers.items() if not k.startswith(('fit_','line_','geometry_'))}
             self.statistics={k:v for k,v in self.reuse.statistics.items() if not k.startswith('fit_')}
         else:
             yield from self._graph()
         from .curve_fitting import fit_graph
         yield from fit_graph(self)
+        from .geometry_index import build_geometry_index
+        yield from build_geometry_index(self)
 
     def _graph(self):
         while self.raster_job.status in ('pending','waiting'):yield False
@@ -367,11 +369,14 @@ class PixelGraphs:
             raise ComputeUnavailable('Pixel graphs and fitting require 256-thread workgroups and eight SSBO bindings/blocks.')
         if self.ctx.info.get('GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS',0)<1:
             raise ComputeUnavailable('Fitted geometry review requires one vertex-stage SSBO block.')
+        if self.ctx.info.get('GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS',0)<3:
+            raise ComputeUnavailable('Styled Canny sampling requires three fragment-stage SSBO blocks.')
         self.counters=GraphCounters();self.programs={};self.entries={};self.retired=[];self.checkpoints=[]
         self.generation=0;self.closed=False;self.round_robin=0
         try:
-            for name in ('scan','cleanup','map','components','pack','chains','chain_fill','adjacency','order','fit','fit_pack','fit_merge','fit_merge_fill'):
-                source=(Path(__file__).with_name('shaders')/f'canny_graph_{name}.glsl').read_text()
+            for name in ('scan','cleanup','map','components','pack','chains','chain_fill','adjacency','order','fit','fit_pack','fit_merge','fit_merge_fill','geometry_index'):
+                filename=f'canny_{name}.glsl' if name=='geometry_index' else f'canny_graph_{name}.glsl'
+                source=(Path(__file__).with_name('shaders')/filename).read_text()
                 if name=='fit':source=source.replace('// FIT_MATH',(Path(__file__).with_name('shaders')/'canny_fit_math.glsl').read_text())
                 self.programs[name]=self.ctx.compute_shader(source);self.counters.shader_builds+=1
         except Exception:
@@ -389,7 +394,7 @@ class PixelGraphs:
         if not isinstance(settings,GraphSettings):raise ValueError('GraphSettings are required.')
         raster=self.raster.request('graph:'+node_id,prefix,settings.raster_settings())
         graph_key=('pixel-graph-v1',raster.key,settings.legacy_build,settings.max_graph_batches)
-        key=(graph_key,'fit-v1',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
+        key=(graph_key,'fit-v2',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
         entry=self.entries.setdefault(node_id,SimpleNamespace(pending=None,result=None,completed=None))
         if entry.pending and entry.pending.key==key:return entry.pending
         if entry.result and entry.result.key==key:

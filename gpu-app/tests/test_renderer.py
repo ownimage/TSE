@@ -5,7 +5,7 @@ import moderngl
 from PIL import Image
 from tse_gpu.renderer import Renderer
 from tse_gpu.transforms import Wrap, Crop
-from tse_gpu.transforms import TRANSFORM_TYPES, Border
+from tse_gpu.transforms import TRANSFORM_TYPES, Border, CannyEdge
 
 
 class RendererTests(unittest.TestCase):
@@ -230,7 +230,9 @@ class RendererTests(unittest.TestCase):
         image = Image.new('RGBA',(8,4))
         image.putdata([(x*30,y*60,20,255) for y in range(4) for x in range(8)])
         self.renderer.upload(image.size,image.tobytes())
-        disabled = tuple(kind(enabled=False) for kind in TRANSFORM_TYPES)
+        # Canny's bypass/composition is covered in its real 4.3 suite. Keep this
+        # test on the independently supported 3.3 coordinate/mask pipeline.
+        disabled = tuple(kind(enabled=False) for kind in TRANSFORM_TYPES if kind is not CannyEdge)
         for samples in (1,4):
             self.assertEqual(self.result(image.size,samples=samples,transforms=disabled).tobytes(),
                              self.result(image.size,samples=samples,transforms=()).tobytes())

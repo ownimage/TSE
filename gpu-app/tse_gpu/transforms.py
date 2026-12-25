@@ -192,13 +192,52 @@ def _canny_generation():
 
 
 @dataclass(frozen=True)
+class ChainStyle:
+    key: tuple
+    thickness: int = 0  # 0 from length; 1 hidden, 2 thin, 3 medium, 4 thick
+    color: object = None
+
+    def __post_init__(self):
+        if len(self.key)!=3 or any(type(v) is not int or not 0<=v<=0xffffffff for v in self.key):
+            raise ValueError('Chain style needs a three-word stable chain key.')
+        object.__setattr__(self,'key',tuple(self.key))
+        if type(self.thickness) is not int or self.thickness not in range(5):raise ValueError('Invalid chain thickness.')
+        if self.color is not None:
+            if len(self.color)!=4 or not all(math.isfinite(v) and 0<=v<=1 for v in self.color):raise ValueError('Invalid chain color.')
+            object.__setattr__(self,'color',tuple(float(v) for v in self.color))
+
+
+@dataclass(frozen=True)
 class CannyEdge(Parameters):
     title: ClassVar[str] = 'Canny Edge'
     drawing_id: str = field(default_factory=lambda:uuid4().hex)
     generation: object = field(default_factory=_canny_generation)
-    show_pixels: bool = True
+    show_pixels: bool = False
     pixel_color: tuple = (0.,0.,0.,1.)
     background: tuple = (1.,1.,1.,1.)
+    show_lines: bool = True
+    line_color: tuple = (0.,0.,0.,1.)
+    line_opacity: float = 1.
+    short_length: float = 0.
+    medium_length: float = 0.
+    long_length: float = 50.
+    thin_width: float = .5
+    medium_width: float = 1.
+    thick_width: float = 1.5
+    equalize: int = 0
+    end_shape: int = 2  # Square / Straight / Curved
+    end_length_type: int = 1  # Percent / Pixels / Off
+    end_percent: float = 10.
+    end_pixels: float = 50.
+    end_thickness: float = .5
+    show_shadow: bool = False
+    shadow_x: float = 1.
+    shadow_y: float = 1.
+    shadow_width: float = 1.
+    shadow_color: tuple = (1.,1.,1.,1.)
+    shadow_opacity: float = 1.
+    white_fade: float = 0.
+    chain_styles: tuple = ()
 
     def __post_init__(self):
         super().__post_init__()
@@ -207,6 +246,10 @@ class CannyEdge(Parameters):
             raise ValueError('Canny requires a stable drawing identifier.')
         if not isinstance(self.generation,GraphSettings):
             raise ValueError('Canny requires immutable generation settings.')
+        styles=tuple(self.chain_styles)
+        if any(not isinstance(s,ChainStyle) for s in styles) or len({s.key for s in styles})!=len(styles):
+            raise ValueError('Chain styles must have unique stable keys.')
+        object.__setattr__(self,'chain_styles',tuple(sorted(styles,key=lambda s:s.key)))
 
 
 @dataclass(frozen=True)
@@ -257,7 +300,17 @@ PARAMETERS = {
         bl=number('Bottom edge at x=0'), br=number('Bottom edge at x=1'),
         lt=number('Left edge at top'), lb=number('Left edge at bottom'),
         rt=number('Right edge at top'), rb=number('Right edge at bottom')),
-    CannyEdge: dict(show_pixels=boolean('Show pixels'),pixel_color=color('Pixel color'),background=color('Background')),
+    CannyEdge: dict(show_pixels=boolean('Show pixels'),pixel_color=color('Pixel color'),
+        show_lines=boolean('Show lines'),line_color=color('Line color'),line_opacity=number('Line opacity'),
+        thin_width=number('Thin radius (pixels)',0,10),medium_width=number('Medium radius (pixels)',0,10),thick_width=number('Thick radius (pixels)',0,10),
+        equalize=Parameter('Length distribution',kind='choice',choices=('Custom','25/25/25/25','20/30/25/25','10/30/30/30')),
+        short_length=number('Hidden below (pixel count)',0,1000),medium_length=number('Thin below (pixel count)',0,1000),long_length=number('Medium below (pixel count)',0,1000),
+        end_shape=Parameter('End shape',kind='choice',choices=('Square','Straight','Curved')),
+        end_length_type=Parameter('End length unit',kind='choice',choices=('Percent','Pixels','Off')),
+        end_percent=number('End length (%)',1,50),end_pixels=number('End length (pixels)',1,500),end_thickness=number('End radius fraction'),
+        show_shadow=boolean('Show shadow'),shadow_x=number('Shadow X (/1000)',-20,20),shadow_y=number('Shadow Y up (/1000)',-20,20),
+        shadow_width=number('Shadow radius multiplier',1,10),shadow_color=color('Shadow color'),shadow_opacity=number('Shadow opacity'),
+        white_fade=number('White Fade'),background=color('Background')),
 }
 
 # PictureType.getColor/setColor and JavaFX GrafittiImp reverse image rows. These

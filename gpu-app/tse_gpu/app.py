@@ -213,6 +213,7 @@ class Window(QMainWindow):
         self.transform_stack.reviewRequested.connect(self.review_canny)
         self.transform_stack.keepDrawingRequested.connect(self.keep_canny)
         self.transform_stack.discardDrawingRequested.connect(self.discard_canny)
+        self.transform_stack.chainSelectionRequested.connect(self.inspect_canny_chain)
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
@@ -317,8 +318,10 @@ class Window(QMainWindow):
         self.update_canny_controls()
 
     def gpu_ready(self,*_):
-        self.transform_stack.canny_available(self.preview.renderer.ctx.version_code>=430,
-            self.preview.renderer.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']-1)
+        maximum=min(self.preview.renderer.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']-1,
+            self.preview.renderer.ctx.info.get('GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS',0)//3,
+            self.preview.renderer.ctx.info.get('GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS',0)//3)
+        self.transform_stack.canny_available(self.preview.renderer.ctx.version_code>=430 and maximum>0,maximum)
         self.update_canny_controls()
 
     def gpu_error(self, message):
@@ -326,6 +329,18 @@ class Window(QMainWindow):
         self.statusBar().showMessage(f'GPU initialization failed: {message}')
 
     def change_transforms(self, nodes):
+        if self.preview.renderer:
+            self.preview.makeCurrent()
+            try:
+                for node in nodes:
+                    if isinstance(node,CannyEdge) and self.preview.renderer.canny_result(node):
+                        self.preview.renderer.canny_styles.get(node)
+            except Exception as exc:
+                self.transform_stack.nodes=self.preview.transforms
+                self.transform_stack.refresh_list(min(self.transform_stack.list.currentRow(),len(self.preview.transforms)-1))
+                self.transform_stack.validation_message.setText(str(exc))
+                return
+            finally:self.preview.doneCurrent()
         self.preview.transforms = nodes
         live={n.drawing_id for n in nodes if isinstance(n,CannyEdge)}
         for uid in tuple(self.canny_dialogs):
@@ -374,8 +389,24 @@ class Window(QMainWindow):
             self.preview.makeCurrent()
             try:self.preview.renderer.remove_canny(drawing_id)
             finally:self.preview.doneCurrent()
+        if self.canny_node(drawing_id).chain_styles:self.transform_stack.update_canny(drawing_id,chain_styles=())
         for other in self.canny_dialogs.values():other.upstream_changed()
         self.update_canny_controls();self.update_edge_view();self.preview.update()
+
+    def inspect_canny_chain(self,drawing_id,chain_id):
+        node=self.canny_node(drawing_id);renderer=self.preview.renderer
+        result=renderer.canny_result(node) if renderer else None
+        key=None
+        if result and 0<=chain_id<result.statistics['chains']:
+            import struct
+            self.preview.makeCurrent()
+            try:
+                renderer.ctx.memory_barrier(moderngl.BUFFER_UPDATE_BARRIER_BIT)
+                offset=64+32*result.statistics['geometry_nodes']+32*chain_id
+                data=struct.unpack('8I',result.buffer('geometry_data').read(size=32,offset=offset))
+                if data[0]:key=(data[2],data[3],data[4])
+            finally:self.preview.doneCurrent()
+        self.transform_stack.set_chain_key(drawing_id,chain_id,key)
 
     def update_canny_controls(self):
         if not hasattr(self,'generate_edges_action'):return
@@ -384,13 +415,16 @@ class Window(QMainWindow):
         self.generate_edges_action.setEnabled(available);self.canny_menu.setEnabled(node is not None)
         controls=self.transform_stack;controls.canny_generate_button.setEnabled(available)
         result=renderer.canny_result(node) if node and renderer else None
+        controls.chain_available(node.drawing_id if node else None,result.revision if result else None,
+            result.statistics['chains'] if result else 0)
         stale=bool(result and renderer.canny_stale(node,self.canny_prefix(node.drawing_id)))
         controls.canny_review_button.setEnabled(result is not None)
         controls.canny_discard_button.setEnabled(result is not None)
         controls.canny_keep_button.setVisible(stale)
         if result:
             s=result.statistics
-            text=f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains"
+            text=f"{s['active_pixels']:,} pixels · {s['chains']:,} chains · {s['fit_segments']:,} fitted segments"
+            if node.chain_styles:text+=f'\n{len(node.chain_styles):,} retained chain style overrides.'
             if stale:text+='\nInput changed. Generate Edges or Keep current drawing.'
         else:text='Generate Edges to create this transform’s drawing.' if available else 'Open an image to generate edges. OpenGL 4.3 is required.'
         controls.canny_status.setText(text)

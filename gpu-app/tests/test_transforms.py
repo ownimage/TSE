@@ -16,7 +16,9 @@ from tests.reference_transforms import mapping, reference_image, rule_setup
 class TransformTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.ctx = moderngl.create_standalone_context(require=330)
+        # The registry now includes real SSBO-based Canny geometry. The separate
+        # renderer suite continues to exercise the coordinate pipeline on 3.3.
+        cls.ctx = moderngl.create_standalone_context(require=430)
 
     @classmethod
     def tearDownClass(cls):

@@ -1,5 +1,6 @@
 #version 330
 uniform sampler2D source_image;
+// CANNY_MATH
 // TRANSFORM_UNIFORMS
 uniform vec2 output_size;
 uniform vec2 viewport_origin;

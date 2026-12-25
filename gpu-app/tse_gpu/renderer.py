@@ -35,6 +35,8 @@ class Renderer:
         self._empty_canny = None
         self._diagnostic = None
         self._fit_review = None
+        self._canny_styles = None
+        self._empty_geometry = None
         self._prepare_stack(())
 
     def _compute_support(self):
@@ -65,6 +67,13 @@ class Renderer:
         asset=self._canny_drawings.get(node.drawing_id)
         return asset[0] if asset and asset[0].valid else None
 
+    @property
+    def canny_styles(self):
+        if self._canny_styles is None:
+            from .canny_style import CannyStyles
+            self._canny_styles=CannyStyles(self)
+        return self._canny_styles
+
     def dependency_values(self,nodes):
         values=[]
         for node in nodes:
@@ -72,7 +81,7 @@ class Renderer:
             item=(type(node),tuple(uniforms(node).items()))
             if isinstance(node,CannyEdge):
                 result=self.canny_result(node)
-                item+=(node.drawing_id,result.revision if result else None)
+                item+=(node.drawing_id,result.revision if result else None,node.chain_styles)
             values.append(item)
         return tuple(values)
 
@@ -81,6 +90,8 @@ class Renderer:
 
     def commit_canny(self,node,result):
         pinned=self.pixel_graphs.pin(result)
+        try:self.canny_styles.get(node)
+        except Exception:pinned.release();raise
         old=self._canny_drawings.get(node.drawing_id)
         self._canny_drawings[node.drawing_id]=(pinned,(result.input_key[0],result.input_key[3]))
         if old:old[0].release()
@@ -100,10 +111,24 @@ class Renderer:
         old=self._canny_drawings.pop(drawing_id,None)
         if old:old[0].release()
         if self._pixel_graphs:self._pixel_graphs.release_node(drawing_id)
+        if self._canny_styles:self._canny_styles.release_node(drawing_id)
 
     def capture_canny(self,nodes):
-        return {n.drawing_id:self.canny_result(n).clone() if self.canny_result(n) else None
-                for n in nodes if isinstance(n,CannyEdge) and n.enabled}
+        from .canny_style import DrawingBinding
+        bindings={}
+        try:
+            for node in nodes:
+                if not isinstance(node,CannyEdge) or not node.enabled:continue
+                result=self.canny_result(node)
+                if result:
+                    style=self.canny_styles.get(node)
+                    bindings[node.drawing_id]=DrawingBinding(result.clone(),style.retain())
+                else:bindings[node.drawing_id]=None
+            return bindings
+        except Exception:
+            for value in bindings.values():
+                if value:value.release()
+            raise
 
     def _prepare_stack(self, transforms):
         topology = tuple(type(node) for node in transforms)
@@ -111,6 +136,11 @@ class Renderer:
             raise ValueError('Unsupported transform type.')
         if sum(kind is CannyEdge for kind in topology)+1>self.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']:
             raise ValueError('This stack exceeds the GPU texture-unit limit for Canny drawings.')
+        canny_count=sum(kind is CannyEdge for kind in topology)
+        if canny_count:
+            if self.ctx.version_code<430:raise ValueError('Canny styled geometry requires OpenGL 4.3.')
+            if 3*canny_count>min(self.ctx.info['GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS'],self.ctx.info['GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS']):
+                raise ValueError('This stack exceeds the fragment storage-buffer limit for Canny drawings.')
         if topology == self._topology:
             return
         if topology in self._pipelines:
@@ -121,11 +151,15 @@ class Renderer:
         declarations, steps = [], []
         # RenderService visits the last node first. Compose coordinates once per
         # output subsample, without rasterizing or filtering between transforms.
+        slots={index:sum(isinstance(n,CannyEdge) for n in transforms[:index]) for index in range(len(transforms))}
         for index in reversed(range(len(transforms))):
-            node_declarations, code = shader_node(index, transforms[index])
+            node_declarations, code = shader_node(index, transforms[index],slots[index])
             declarations.extend(node_declarations)
             steps.append(code)
         fragment = self._fragment_shader.replace('// TRANSFORM_UNIFORMS', '\n'.join(declarations))
+        if canny_count:
+            fragment=fragment.replace('#version 330','#version 430',1)
+            fragment=fragment.replace('// CANNY_MATH',(Path(__file__).with_name('shaders')/'canny_sample_math.glsl').read_text())
         fragment = fragment.replace('// TRANSFORM_STEPS', '\n    '.join(steps))
         program = self.ctx.program(vertex_shader=self._vertex_shader, fragment_shader=fragment)
         try:
@@ -181,12 +215,13 @@ class Renderer:
             raise RuntimeError('Open an image first.')
         if samples not in range(1, 9):
             raise ValueError('Supersampling must be between 1 and 8 per axis.')
+        if self._canny_styles:self._canny_styles.collect()
         self._prepare_stack(transforms)
         target.use()
         self.ctx.viewport = viewport or (0, 0, *size)
         self.ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
         self.texture.use(0)
-        unit=1
+        unit=1;slot=0
         for index, node in enumerate(transforms):
             for name, value in uniforms(node).items():
                 self._set(f'node_{index}_{name}', value)
@@ -198,6 +233,17 @@ class Renderer:
                 else:
                     if self._empty_canny is None:self._empty_canny=self.ctx.texture((1,1),1,b'\0\0\0\0',dtype='u4')
                     self._empty_canny.use(unit)
+                if ready:
+                    result.buffer('fit_segments').bind_to_storage_buffer(3*slot)
+                    result.buffer('geometry_data').bind_to_storage_buffer(3*slot+1)
+                    style=result.style if hasattr(result,'style') else self.canny_styles.get(node)
+                    style.buffer.bind_to_storage_buffer(3*slot+2)
+                    self._set(f'node_{index}_override_count',len(style.key))
+                else:
+                    if self._empty_geometry is None:self._empty_geometry=self.ctx.buffer(bytes(96))
+                    for binding in range(3*slot,3*slot+3):self._empty_geometry.bind_to_storage_buffer(binding)
+                    self._set(f'node_{index}_override_count',0)
+                slot+=1
                 unit+=1
         self._set('output_size', tuple(float(n) for n in size))
         self._set('viewport_origin', tuple(float(n) for n in (sample_origin if sample_origin is not None else self.ctx.viewport[:2])))
@@ -306,6 +352,7 @@ class Renderer:
     def release(self):
         for result,_ in self._canny_drawings.values():result.release()
         self._canny_drawings.clear()
+        # Neighborhood shutdown releases pinned upstream style versions first.
         if self._empty_canny:self._empty_canny.release();self._empty_canny=None
         if self._diagnostic:
             program,vao=self._diagnostic
@@ -316,6 +363,8 @@ class Renderer:
             self._pixel_graphs.release()
         if self._neighborhood:
             self._neighborhood.release()
+        if self._canny_styles:self._canny_styles.release()
+        if self._empty_geometry:self._empty_geometry.release();self._empty_geometry=None
         if self.texture is not None:
             self.texture.release()
             self.texture = None

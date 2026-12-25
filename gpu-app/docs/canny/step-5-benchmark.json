@@ -1,0 +1,136 @@
+{
+  "device": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+  "gl_version": "4.3.0 NVIDIA 621.47",
+  "memory_budget_bytes": 268435456,
+  "generation_512": {
+    "wall_ms": 388.8428999998723,
+    "gpu_elapsed_ms": 386.847744,
+    "statistics": {
+      "input_pixels": 11893,
+      "component_rounds": 9,
+      "active_pixels": 10261,
+      "nodes": 402,
+      "seeds": 402,
+      "chains": 201,
+      "ordered_pixels": 10261,
+      "node_contacts": 0,
+      "structural_nodes": 0,
+      "cleanup_events": 302447,
+      "fit_merges": 0,
+      "fit_lines": 437,
+      "fit_segments": 414,
+      "fit_curves": 393,
+      "fit_max_error": 1.439914584159851,
+      "fit_rounds": 24,
+      "fit_ordered_pixels": 10261,
+      "geometry_nodes": 1023,
+      "geometry_bytes": 39232
+    },
+    "resident_bytes": 21483992,
+    "peak_bytes": 31240664
+  },
+  "draws": {
+    "default": {
+      "size": [
+        1024,
+        1024
+      ],
+      "samples_per_axis": 2,
+      "wall_ms": 3.3109999994849204,
+      "gpu_ms": 3.125248,
+      "validation_center_pixel": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "resident_payload_bytes": 21484024
+    },
+    "wide": {
+      "size": [
+        1024,
+        1024
+      ],
+      "samples_per_axis": 2,
+      "wall_ms": 8.119399999486632,
+      "gpu_ms": 7.845888,
+      "validation_center_pixel": [
+        0,
+        0,
+        0,
+        255
+      ],
+      "resident_payload_bytes": 21484024
+    },
+    "shadow": {
+      "size": [
+        1024,
+        1024
+      ],
+      "samples_per_axis": 2,
+      "wall_ms": 7.388100000753184,
+      "gpu_ms": 7.26016,
+      "validation_center_pixel": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "resident_payload_bytes": 21484024
+    },
+    "default_4x4": {
+      "size": [
+        1024,
+        1024
+      ],
+      "samples_per_axis": 4,
+      "wall_ms": 12.520400000539667,
+      "gpu_ms": 11.850752,
+      "validation_center_pixel": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "resident_payload_bytes": 21484024
+    }
+  },
+  "overlap_1031": {
+    "all_visible": {
+      "size": [
+        512,
+        512
+      ],
+      "samples_per_axis": 1,
+      "wall_ms": 0.5996999998387764,
+      "gpu_ms": null,
+      "validation_center_pixel": [
+        0,
+        0,
+        0,
+        255
+      ],
+      "resident_payload_bytes": 1645496
+    },
+    "only_last_visible": {
+      "size": [
+        512,
+        512
+      ],
+      "samples_per_axis": 1,
+      "wall_ms": 1.112299999476818,
+      "gpu_ms": null,
+      "validation_center_pixel": [
+        0,
+        0,
+        0,
+        255
+      ],
+      "resident_payload_bytes": 1645496
+    }
+  },
+  "source_uploads": 1,
+  "image_readbacks": 0,
+  "style_write_bytes": 0,
+  "timing_note": "Warm single completed draw, including N*N analytic samples per final pixel. Warmup completes before timing. Small overlap cases use completed-draw wall time; their GPU timer returned sub-resolution values. Final framebuffer/driver allocations are separate from the shared Canny payload budget. One RGBA validation pixel is read after timing each case; there is no full-image readback."
+}

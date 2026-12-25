@@ -439,3 +439,41 @@ Run the 93-test suite and all five smoke suites when changing fitting/integratio
 Eight fitting tests cover Java captures, independent errors/bounds and non-square
 guides, directed/closed merges, degeneracies, cache reuse, cancellation and guards;
 the node-owned generation smoke also exercises all fitting views and preference edits.
+
+Step 5 now renders styled straight/quadratic geometry inside inverse sampling.
+`geometry_index.py` and `canny_geometry_index.glsl` build a Morton-sorted,
+width-independent GPU BVH with bounded count/sort/scan/reduction passes. Stackless
+fragment traversal uses successor and priority bounds, without fixed candidate
+truncation. `canny_sample_math.glsl` evaluates endpoints and every stationary
+distance root in double arithmetic. Preserve height-normalized geometry/radii,
+legacy control-polygon lengths, per-subsample evaluation and downstream composition.
+Do not bake styled curves into a working-size raster.
+
+Main Canny controls have Lines/Lengths/Ends/Shadow/Pixels/Chain tabs. New nodes show
+lines with pixels off; global RGBA/opacity/radii, strict length classes, GPU-derived
+equalization presets, legacy taper, thick-chain shadows and White Fade are live in
+normal preview/export. The Chain selector reads one 32-byte record on selection/
+accepted-revision changes. Overrides use stable component/start/direction keys;
+global values are uniforms. Unshared sparse edits write changed 32-byte records.
+`canny_style.py` pins style versions with upstream graph bindings; editing a pinned
+version copies only the small sparse override buffer on GPU and retires submitted
+old versions behind fences. Scalar edits never copy/rebuild the graph or index.
+Source/prefix dependency keys include overrides and applied geometry revisions.
+
+D3/D4/D8 are explicitly resolved for this evaluator: pixels, one deterministic
+line hit, one thick-chain shadow hit, White Fade and background contribute once
+in that order. Lowest retained chain slot/segment ID wins overlaps. Queries use
+actual working-height radii, correcting /1000/swap/double-multiplier lookup defects.
+Do not reintroduce captured double accumulation or HashSet/findAny selection.
+The three pinned quadratic PNGs differ at 158/79/92 Square/Straight/Curved pixels;
+each changed subsample is independently explained by the legacy undersized query,
+with no blanket image-percentage exception. Original Java/captures remain intact.
+
+Styled Canny requires three fragment SSBOs per node, in addition to existing
+compute/vertex checks; stack capacity is checked before compilation. Plain stacks
+remain GLSL 3.3, Canny stacks GLSL 4.3, with no CPU fallback. The index, sparse style
+versions and pins share the 256 MiB asset budget. Reset preserves drawing/generation
+and clears styles; Discard also clears chain overrides. Pixel/chain/vertex editing,
+picking/history and persistence remain steps 6–7. See `gpu-app/docs/canny/step-5.md`
+and its real RTX 4090 benchmark. Smaller Intel UHD 620/Linux remain untested.
+Run 102 tests and all six Qt smoke suites, including `tests.smoke_styled_canny`.

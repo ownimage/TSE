@@ -1,10 +1,11 @@
 """GLSL for the implemented nodes; values always remain uniforms."""
 from dataclasses import fields
+from pathlib import Path
 import re
 
 from .transforms import (Wrap, Crop, Border, CircleMask, Rotate, Polar,
     SquarePolar, SoftSquarePolar, LayerCake, QuadSpace, VariableStretch3, RuleOfThirds,
-    Y_UP_TRANSFORMS, CannyEdge)
+    Y_UP_TRANSFORMS, CannyEdge, PARAMETERS)
 
 
 CODE = {
@@ -19,8 +20,15 @@ CODE = {
                 p.y = min(p.y,size.y-1);
                 if ((texelFetch(@map,p,0).r & 1u) != 0u) add_layer(acc,@pixel_color);
             }
-            add_layer(acc,@background);
+            if (@show_lines) add_layer(acc,@query(uv,false));
+            if (@show_shadow) {
+                // Native Y-up offsets; retain Java's lower-bound query clamp.
+                vec2 native=max(vec2(uv.x,1.0-uv.y)-vec2(@shadow_x,@shadow_y)/1000.0,vec2(0.));
+                add_layer(acc,@query(vec2(native.x,1.0-native.y),true));
+            }
         }
+        if (@white_fade>0.) add_layer(acc,vec4(1.,1.,1.,@white_fade));
+        if (@ready) add_layer(acc,@background);
     ''',
     Wrap: 'uv.x = fract(uv.x + @offset);',
     Crop: 'uv = @bounds.xy + uv * (@bounds.zw - @bounds.xy);',
@@ -126,7 +134,7 @@ CODE = {
 
 def uniforms(node):
     if isinstance(node,CannyEdge):
-        return dict(enabled=node.enabled,show_pixels=node.show_pixels,pixel_color=node.pixel_color,background=node.background)
+        return dict(enabled=node.enabled,**{name:getattr(node,name) for name in PARAMETERS[CannyEdge]})
     if isinstance(node, (Crop, Border)):
         values = dict(enabled=node.enabled, bounds=(node.left, node.top, node.right, node.bottom))
         if isinstance(node, Border):
@@ -141,7 +149,7 @@ def uniforms(node):
     return values
 
 
-def shader_node(index, node):
+def shader_node(index, node, canny_slot=0):
     prefix = f'node_{index}_'
     declarations = []
     if isinstance(node,CannyEdge):
@@ -150,9 +158,14 @@ def shader_node(index, node):
         kind = 'bool' if isinstance(value, bool) else 'int' if isinstance(value, int) else (
             f'vec{len(value)}' if isinstance(value, tuple) else 'float')
         # Integer-looking numbers in numeric parameters still need float uniforms.
-        if kind == 'int' and name != 'preset':
+        if kind == 'int' and name != 'preset' and PARAMETERS[type(node)].get(name,None).kind!='choice':
             kind = 'float'
         declarations.append(f'uniform {kind} {prefix}{name};')
+    if isinstance(node,CannyEdge):
+        template=(Path(__file__).with_name('shaders')/'canny_evaluate.glsl').read_text()
+        for name,value in (('SEGMENT_BINDING',3*canny_slot),('DATA_BINDING',3*canny_slot+1),('STYLE_BINDING',3*canny_slot+2)):
+            template=template.replace(name,str(value))
+        declarations.append(re.sub(r'@(\w+)',lambda m:prefix+m[1],template))
     code = re.sub(r'@(\w+)', lambda match: prefix + match[1], CODE[type(node)])
     if type(node) in Y_UP_TRANSFORMS:
         # Top-left image -> Java's Y-up formula -> top-left source coordinate.

@@ -95,15 +95,15 @@ class CannyTransformTests(unittest.TestCase):
         self.assertLessEqual(max(abs(a-b) for ca,cb in zip(actual,expected) for a,b in zip(ca,cb)),2)
 
     def test_empty_drawing_is_identity_and_generated_pixels_have_native_orientation(self):
-        node=CannyEdge();self.compare((node,),samples=3)
+        node=CannyEdge(show_lines=False,show_pixels=True);self.compare((node,),samples=3)
         self.drawing(node,'loop')
         for size,samples in (((32,32),1),((53,41),1),((37,29),4)):
             self.compare((node,),size,samples)
         self.compare((node,Rotate(preset=2),Crop(.1,.2,.8,.9),Wrap(.17)),samples=3)
 
     def test_pixel_background_alpha_masks_and_two_canny_nodes_compose_per_subsample(self):
-        a=CannyEdge(pixel_color=(.8,.1,.2,.5),background=(.1,.7,.3,.25))
-        b=CannyEdge(pixel_color=(.2,.1,.8,.7),background=(0,0,0,0))
+        a=CannyEdge(show_lines=False,show_pixels=True,pixel_color=(.8,.1,.2,.5),background=(.1,.7,.3,.25))
+        b=CannyEdge(show_lines=False,show_pixels=True,pixel_color=(.2,.1,.8,.7),background=(0,0,0,0))
         self.drawing(a,'straight');self.drawing(b,'loop',prefix=(a,))
         for nodes in ((a,b),(b,a),(Wrap(.13),a,Border(.1,.2,.8,.9,(.3,.5,.2,.4)),b),
                       (CircleMask(diameter=.7,color=(.2,.3,.7,.3)),a,Rotate(turns=.17,color=(.4,.3,.2,.2)))):

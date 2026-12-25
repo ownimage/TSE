@@ -4,12 +4,12 @@ from dataclasses import replace
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
     QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
-    QVBoxLayout, QWidget)
+    QVBoxLayout, QWidget, QSpinBox, QTabWidget)
 
 from .numeric_control import NumericControl
 from .color_control import ColorControl
 from .transforms import (TRANSFORM_TYPES, PARAMETERS, Crop, Wrap, Border, Rotate,
-                        VariableStretch3, LayerCake, RuleOfThirds, CannyEdge)
+                        VariableStretch3, LayerCake, RuleOfThirds, CannyEdge, ChainStyle)
 
 
 class TransformStack(QGroupBox):
@@ -19,11 +19,13 @@ class TransformStack(QGroupBox):
     reviewRequested = Signal(str)
     keepDrawingRequested = Signal(str)
     discardDrawingRequested = Signal(str)
+    chainSelectionRequested = Signal(str,int)
 
     def __init__(self):
         super().__init__('2 · Transform stack')
         self.nodes = (Wrap(),)
         self.max_canny_nodes=None
+        self.chain_context=None;self.chain_key=None
         layout = QVBoxLayout(self)
         picker = QHBoxLayout()
         self.type_picker = QComboBox()
@@ -73,13 +75,27 @@ class TransformStack(QGroupBox):
             elif kind is Rotate:
                 hint = 'Positive turns rotate the image clockwise.'
             elif kind is CannyEdge:
-                hint = 'Generate edges and review fitted lines and curves.'
+                hint = 'Fitted lines are sampled at final output resolution.'
             else:
                 hint = 'Top-left image coordinates: (0, 0) to (1, 1).'
             title = QLabel(kind.title + '\n' + hint)
             title.setWordWrap(True)
             form.addRow(title)
             self.fields[kind] = {}
+            target_forms={}
+            if kind is CannyEdge:
+                self.canny_tabs=QTabWidget();form.addRow(self.canny_tabs)
+                for label,names in (
+                    ('Lines',('show_lines','line_color','line_opacity','thin_width','medium_width','thick_width')),
+                    ('Lengths',('equalize','short_length','medium_length','long_length')),
+                    ('Ends',('end_shape','end_length_type','end_percent','end_pixels','end_thickness')),
+                    ('Shadow',('show_shadow','shadow_x','shadow_y','shadow_width','shadow_color','shadow_opacity')),
+                    ('Pixels',('show_pixels','pixel_color','white_fade','background')),
+                    ('Chain',())):
+                    tab=QWidget();group=QFormLayout(tab);group.setRowWrapPolicy(QFormLayout.WrapLongRows)
+                    self.canny_tabs.addTab(tab,label)
+                    for name in names:target_forms[name]=group
+                    if label=='Chain':chain_tab_form=group
             for name, spec in PARAMETERS[kind].items():
                 label = f'{kind.title} {spec.label}'
                 if spec.kind == 'number':
@@ -98,7 +114,7 @@ class TransformStack(QGroupBox):
                 field.setAccessibleName(label)
                 signal.connect(lambda value, name=name: self.change_parameter(name, value))
                 self.fields[kind][name] = field
-                form.addRow('' if spec.kind == 'bool' else spec.label, field)
+                target_forms.get(name,form).addRow('' if spec.kind == 'bool' else spec.label, field)
             if kind is CannyEdge:
                 self.canny_status=QLabel('Open an image, then Generate Edges.');self.canny_status.setWordWrap(True)
                 form.insertRow(1,self.canny_status)
@@ -112,6 +128,18 @@ class TransformStack(QGroupBox):
                     if attr=='canny_generate_button':form.insertRow(2,button)
                     elif attr=='canny_review_button':form.insertRow(3,button)
                     else:form.addRow(button)
+                self.chain_panel=QGroupBox('Selected chain style');chain_form=QFormLayout(self.chain_panel)
+                self.chain_id=QSpinBox();self.chain_id.setRange(0,0)
+                self.chain_class=QComboBox();self.chain_class.addItems(('From length','Hidden','Thin','Medium','Thick'))
+                self.chain_use_color=QCheckBox('Override line color');self.chain_color=ColorControl('Selected chain color')
+                self.chain_note=QLabel('Apply a drawing to style individual chains.');self.chain_note.setWordWrap(True)
+                chain_form.addRow('Chain ID',self.chain_id);chain_form.addRow('Thickness',self.chain_class)
+                chain_form.addRow(self.chain_use_color);chain_form.addRow('Color',self.chain_color);chain_form.addRow(self.chain_note)
+                chain_tab_form.addRow(self.chain_panel)
+                self.chain_id.valueChanged.connect(self.request_chain)
+                self.chain_class.currentIndexChanged.connect(self.change_chain_style)
+                self.chain_use_color.toggled.connect(self.change_chain_style)
+                self.chain_color.valueChanged.connect(self.change_chain_style)
             self.editor_pages.append(page)
             editor_layout.addWidget(page)
         # Stable handles for the original controls and their smoke checks.
@@ -133,6 +161,46 @@ class TransformStack(QGroupBox):
     def canny_action(self,signal):
         node=self.selected_canny()
         if node:signal.emit(node.drawing_id)
+
+    def request_chain(self,*_):
+        node=self.selected_canny()
+        if node:self.chainSelectionRequested.emit(node.drawing_id,self.chain_id.value())
+
+    def chain_available(self,drawing_id,revision,count):
+        context=(drawing_id,revision,count)
+        changed=context!=self.chain_context;self.chain_context=context
+        with QSignalBlocker(self.chain_id):self.chain_id.setRange(0,max(0,count-1))
+        self.chain_panel.setEnabled(count>0)
+        if changed:
+            self.chain_key=None
+            if count:self.request_chain()
+            else:self.chain_note.setText('Apply a drawing to style individual chains.')
+        else:self.refresh_chain_style()
+
+    def set_chain_key(self,drawing_id,chain_id,key):
+        node=self.selected_canny()
+        if not node or node.drawing_id!=drawing_id or chain_id!=self.chain_id.value():return
+        self.chain_key=key;self.refresh_chain_style()
+
+    def refresh_chain_style(self):
+        node=self.selected_canny()
+        style=next((s for s in node.chain_styles if s.key==self.chain_key),None) if node else None
+        for control in (self.chain_class,self.chain_use_color,self.chain_color):control.blockSignals(True)
+        self.chain_class.setCurrentIndex(style.thickness if style else 0)
+        self.chain_use_color.setChecked(bool(style and style.color is not None))
+        self.chain_color.setValue(style.color if style and style.color is not None else (0.,0.,0.,1.))
+        self.chain_color.setEnabled(self.chain_key is not None and self.chain_use_color.isChecked())
+        self.chain_class.setEnabled(self.chain_key is not None);self.chain_use_color.setEnabled(self.chain_key is not None)
+        self.chain_note.setText('Overrides follow this chain’s stable identity.' if self.chain_key else 'This chain slot has no retained geometry.')
+        for control in (self.chain_class,self.chain_use_color,self.chain_color):control.blockSignals(False)
+
+    def change_chain_style(self,*_):
+        node=self.selected_canny()
+        if not node or self.chain_key is None:return
+        style=ChainStyle(self.chain_key,self.chain_class.currentIndex(),self.chain_color.value() if self.chain_use_color.isChecked() else None)
+        values=tuple(s for s in node.chain_styles if s.key!=style.key)
+        if style.thickness or style.color is not None:values+=(style,)
+        self.edit_selected({'chain_styles':values})
 
     def update_canny(self,drawing_id,**changes):
         for row,node in enumerate(self.nodes):
@@ -193,7 +261,7 @@ class TransformStack(QGroupBox):
             return
         node = self.nodes[row]
         kind = type(node)
-        self.reset_button.setToolTip('Reset pixel style; keep the drawing and generation settings.' if kind is CannyEdge else 'Reset this transform’s parameters.')
+        self.reset_button.setToolTip('Reset drawing styles; keep the drawing and generation settings.' if kind is CannyEdge else 'Reset this transform’s parameters.')
         self.show_editor(TRANSFORM_TYPES.index(kind) + 1)
         controls = self.fields[kind]
         # Block every field before adjusting any limits; a different selected
@@ -224,12 +292,20 @@ class TransformStack(QGroupBox):
         if isinstance(node, Rotate):
             controls['turns'].setEnabled(node.preset == 0)
             controls['extend'].setEnabled(node.point)
+        if isinstance(node,CannyEdge):
+            for name in ('short_length','medium_length','long_length'):controls[name].setEnabled(node.equalize==0)
+            controls['end_percent'].setEnabled(node.end_length_type==0)
+            controls['end_pixels'].setEnabled(node.end_length_type==1)
         for field in controls.values():
             field.blockSignals(False)
 
     def show_editor(self, selected):
         for index, page in enumerate(self.editor_pages):
             page.setVisible(index == selected)
+        # Hidden pages must not leave the old editor's short height constraining
+        # a newly selected control-heavy page inside the outer scroll area.
+        self.editors.setMinimumHeight(self.editor_pages[selected].minimumSizeHint().height())
+        self.editors.updateGeometry()
 
     def add_transform(self):
         kind = self.type_picker.currentData()
@@ -270,6 +346,8 @@ class TransformStack(QGroupBox):
     def edit_selected(self, changes):
         row = self.list.currentRow()
         if 0 <= row < len(self.nodes):
+            if isinstance(self.nodes[row],CannyEdge) and {'short_length','medium_length','long_length'} & changes.keys():
+                changes=dict(changes,equalize=0)
             try:
                 node = replace(self.nodes[row], **changes)
             except ValueError as exc:

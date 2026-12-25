@@ -1,9 +1,10 @@
 # CannyEdge implementation plan
 
-Status: steps 0–4 are implemented. See [step 1 results and memory review](canny/step-1.md),
+Status: steps 0–5 are implemented. See [step 1 results and memory review](canny/step-1.md),
 [step 2 GPU raster Canny results](canny/step-2.md), [step 3 graph/visible generation](canny/step-3.md),
-and [step 4 GPU fitting and visible review](canny/step-4.md).
-Styled geometry sampling, editing, and persistence remain subsequent milestones.
+[step 4 GPU fitting and visible review](canny/step-4.md), and
+[step 5 styled inverse sampling](canny/step-5.md).
+Pixel/chain/vertex editing and persistence remain subsequent milestones.
 Step 3's integration now lives in a functional Canny Edge transform: node-owned
 generation, applied pixel output, and graph review. See the
 [transform integration addendum](canny/step-3.md#canny-transform-integration).

@@ -2,7 +2,8 @@
 
 This package records the completed milestone 0 behavior capture; the Java
 application sources remain unchanged. Subsequent implementation results are in
-[step 1](step-1.md) and [step 2](step-2.md). The decisions below identify the
+[step 1](step-1.md), [step 2](step-2.md), [step 3](step-3.md),
+[step 4](step-4.md), and [step 5](step-5.md). The decisions below identify the
 compatibility questions for each implementation milestone.
 
 Start with the [control/editor contract](contract.md), the [captured defaults](controls.md),
@@ -63,6 +64,12 @@ The optional histogram normalization is also captured as its executable remap,
 not replaced by a standard equalization formula. The detector reads encoded RGB
 and ignores input alpha, including RGB under alpha zero. This is established
 compatibility behavior to discuss if transparent inputs should change.
+
+Step 5 now records the GPU evaluator's explicit D3/D4/D8 decisions: contributions
+enter once, overlap uses deterministic chain/segment priority, and candidate
+queries use actual working-height radii. Its independent comparisons explain every
+changed subpixel in the three analytic taper PNGs through the legacy undersized
+lookup. The original observations and captured artifacts above remain unchanged.
 
 ## Running-application observations
 

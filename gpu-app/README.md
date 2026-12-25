@@ -6,8 +6,8 @@ the parent project; this app does not call its renderers.
 CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
 baselines and a test-only exporter. **Canny Edge** is available in the transform
-picker with generated pixel output, graph and fitted-geometry review; styling and
-pixel/chain editing remain later milestones.
+picker with generated pixels, fitted-geometry review, and analytic styled curve
+output. Pixel/chain/vertex editing and persistence remain later milestones.
 Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
@@ -19,6 +19,10 @@ See the [graph implementation, checkpoint and performance report](docs/canny/ste
 Step 4 adds GPU straight/corner approximation, chain merging and quadratic Béziers,
 with Line Tolerance, Curve Preference and four geometry review views in that same
 workflow. See the [fitting implementation and measurements](docs/canny/step-4.md).
+Step 5 evaluates styled lines and quadratic Béziers inside inverse sampling using
+a GPU spatial hierarchy. Its **Lines / Lengths / Ends / Shadow / Pixels / Chain**
+controls affect normal preview and PNG export. See the
+[styled sampling, compatibility and performance report](docs/canny/step-5.md).
 
 ## Run on Windows
 
@@ -72,7 +76,7 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 Add **Canny Edge** from the transform picker and click **Generate Edges…** in
 its controls (or Canny → Generate Edges / Ctrl+E while that node is selected).
 Generation samples only that node's upstream stack. Use **Apply** to commit the
-drawing: its cleaned pixels appear in After and PNG export. Pixel color,
+drawing: fitted styled curves appear in After and PNG export. Pixel color,
 background RGBA and Show pixels are live controls; a transparent background
 overlays the upstream image. Use **Review pixels, chains and curves** for raw/cleaned
 pixels, nodes, loops, components, ordered chains and fitted geometry in **Canny graph**.
@@ -85,6 +89,21 @@ status reports counts and maximum source-chain error, including legacy fallbacks
 that exceed the requested tolerance.
 Graph review is independent of the normal image output.
 
+New Canny nodes show fitted lines with pixels off. **Lines** controls visibility,
+color, opacity and thin/medium/thick radii in working pixels. **Lengths** chooses
+strict pixel-count thresholds or a cumulative-length distribution preset.
+**Ends** selects constant, linear or quadratic taper, its percent/pixel extent,
+and the endpoint radius fraction. **Shadow** queries thick-class chains with
+native Y-up offsets and a radius multiplier. **Pixels** includes pixel display,
+White Fade and background RGBA. **Chain** selects a retained chain ID and applies
+a thickness or RGBA override; From length and clearing Override line color reset
+those overrides. They follow stable chain keys, and Reset selected transform
+resets all styles while retaining the drawing. Discard also clears chain overrides.
+Global styles are uniforms; per-chain edits update small sparse records. Neither
+refits geometry or rebuilds its index. Stroke queries use actual radius and a
+deterministic first-chain/first-segment overlap rule; the step 5 report documents
+the corrected legacy candidate-search and alpha defects.
+
 Each Canny node owns its drawing and generation settings. **Cancel draft** stops
 generation; **Cancel and restore** restores the exact opening checkpoint.
 Drafts never enter normal preview/export before Apply. Upstream/source changes
@@ -92,10 +111,11 @@ retain the drawing and mark it stale: choose **Generate Edges** or **Keep curren
 drawing** before export. Downstream changes, colors, preview size and output
 settings do not regenerate edges. Reset preserves drawing identity, generation
 settings and Use; **Discard drawing** clears it explicitly. Until generation is
-applied, a Canny node passes its input through. Generation defaults to 512²;
-2048² graph work exceeds the normal 256 MiB budget. Fitted geometry is retained
-with the drawing and visible in review. Styled curve output and editing are later
-milestones; normal preview/export still samples the generated pixels.
+applied, a Canny node passes its input through except for an explicitly set White Fade. Generation defaults to 512²;
+2048² graph work exceeds the normal 256 MiB budget. Fitted geometry and its spatial
+index remain retained across style, view, downstream and output-size changes.
+Normal preview/export evaluates the actual lines/quadratics per final subsample,
+with optional generated pixels. Pixel/chain/vertex editing remains later work.
 
 ## Before / After and image controls
 
@@ -150,7 +170,7 @@ and mask/color evaluation without rebuilding the shader or uploading the source.
 | Horizontal wrap | Legacy Rotate's linear branch: `x = (x + offset) mod 1`. 0.25 moves content left by a quarter. The initial stack has one wrap at zero. |
 | Crop | Maps the selected left/top/right/bottom rectangle over the whole output. Defaults to the central 80%; 0/0/1/1 selects the whole input. |
 | Border | Fits the input inside the selected rectangle and paints the surrounding border with an RGBA color. |
-| Canny Edge | GPU detection, cleanup, ordered chains, straight fits and quadratic Béziers. Node-owned Generate Edges includes graph/geometry review and fitting controls. Apply retains the drawing; normal output samples cleaned pixels with pixel/background colors. |
+| Canny Edge | GPU detection, cleanup, ordered chains, fits and a spatial hierarchy. Node-owned Generate Edges includes graph/geometry review. Apply enables analytic styled lines/quadratics, taper, length classes, thick-chain shadows, White Fade and per-chain overrides, with optional pixel output. |
 | Circle Mask | Colored circular surround, with legacy diameter and blend behavior. The blend ring transitions into the color; it is not just a transparent raster mask. |
 | Rotate | Point rotation or horizontal wrap, free turns or quarter-turn presets, Extend scaling, and an out-of-bounds RGBA color. Positive point rotation is clockwise on screen. Initially uses point rotation. |
 | Polar | Circular polar sampling with rotation and outside-circle color. Zero angle starts at the top and advances clockwise; radius samples from source bottom towards source top. |
@@ -227,6 +247,7 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_neighborhood
 .\.venv\Scripts\python.exe -m tests.smoke_canny
 .\.venv\Scripts\python.exe -m tests.smoke_generate_edges
+.\.venv\Scripts\python.exe -m tests.smoke_styled_canny
 ```
 
 The existing transform tests cover control-space geometry/drag constraints and execute
@@ -258,9 +279,9 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 93 tests, including eight captured Canny contract tests,
+The full suite now has 102 tests, including eight captured Canny contract tests,
 nine real-GL neighborhood tests, eleven raster Canny tests, six graph tests and
-six Canny transform integration tests and eight fitting tests.
+six Canny transform integration tests, eight fitting tests and nine styled-sampling tests.
 `smoke_neighborhood` checks the Qt 4.3 context,
 asynchronous tile scheduling, cache reuse, cancellation, FBO restoration and cleanup.
 Its explicit texture reads are test-only. See the step 1 report for benchmark and
@@ -281,6 +302,12 @@ conservative bounds, and cover non-square/S/corner/degenerate paths, directed an
 closed merges, deterministic refits, line reuse, failure/cancel checkpoints, and
 actual GPU guide positions. The generation smoke also exercises every fitting
 view and preference edits that preserve detector and straight-line resources.
+Styled tests add independent distance/taper/alpha oracles, non-square strokes,
+downstream Rotate/Polar/masks, deterministic colored overlaps, >1024-candidate
+coverage, GPU style-version pins and budget failure. They check the original
+quadratic PNGs and explain every coverage difference through the demonstrated
+legacy /1000 lookup defect. `smoke_styled_canny` exercises the actual style tabs,
+per-chain controls, exports, unchanged geometry/index/programs and guide exclusion.
 
 ## Current scope
 
@@ -295,8 +322,10 @@ inside the transform's workflow. Cleaned-pixel sampling composes with downstream
 transforms per output subsample and participates in normal preview/export. Exact
 checkpoint restore pins completed GPU versions. The 256 MiB payload budget
 includes accepted/pending/retired/pinned resources; 2048² graph generation exceeds it.
-GPU straight/corner fits, deterministic degree-two merges and quadratic fitting
-are retained and reviewable. Segment/vector editing and styled curve output, Woodcut and project
+GPU fits and a width-independent spatial hierarchy support styled line/quadratic
+sampling at every final output subsample. Global/per-chain color/classes, legacy
+taper, thick-chain shadows, White Fade and pixel/background layers are implemented.
+Pixel/segment/vector editing, Woodcut and project
 persistence are later work. The preview prefers a 4.3 context where available;
 existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.

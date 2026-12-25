@@ -28,7 +28,7 @@ class GenerateEdgesDialog(QDialog):
         root=QVBoxLayout(self)
         scroll=QScrollArea();scroll.setWidgetResizable(True);panel=QWidget();scroll.setWidget(panel)
         root.addWidget(scroll);layout=QVBoxLayout(panel)
-        note=QLabel('Generate from this Canny transform’s input. Review fitted geometry in the Canny graph tab. Apply retains pixels and geometry; styled curve output follows in step 5.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Generate from this Canny transform’s input. Review fitted geometry in the Canny graph tab. Apply commits pixels and curves to normal preview and PNG output.');note.setWordWrap(True);layout.addWidget(note)
         form=QFormLayout();layout.addLayout(form)
         self.width_input=QSpinBox();self.height_input=QSpinBox()
         for c in (self.width_input,self.height_input):c.setRange(1,32768);c.setValue(512)
@@ -203,6 +203,8 @@ class GenerateEdgesDialog(QDialog):
         try:
             if not existing:self.preview.renderer.commit_canny(self.node(),self.accepted)
             self._release_opening()
+        except Exception as exc:
+            self.status.setText(str(exc));return
         finally:self.preview.doneCurrent()
         self.window.transform_stack.update_canny(self.node_id,generation=settings)
         self.accepted=self.preview.renderer.canny_result(self.node())
