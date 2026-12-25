@@ -2,10 +2,12 @@
 from dataclasses import replace
 from PySide6.QtCore import QTimer,Signal,QSignalBlocker,Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QHBoxLayout,QPushButton,QComboBox,
-    QDoubleSpinBox,QSpinBox,QCheckBox,QLabel,QProgressBar)
+    QDoubleSpinBox,QSpinBox,QCheckBox,QLabel,QProgressBar,QScrollArea,QWidget)
 
 
-STAGES=(('Ordered chains','chains'),('Nodes and loops','graph'),('Connected components','components'),
+STAGES=(('Fitted curves and vertices','fit_curves'),('Curves over ordered chains','fit_compare'),
+    ('Quadratic control polygons','fit_controls'),('Straight fits and vertices','fit_lines'),
+    ('Ordered chains','chains'),('Nodes and loops','graph'),('Connected components','components'),
     ('Cleaned pixels','cleaned'),('After bristles','bristles'),('After bridges','bridges'),('Classified nodes','nodes'),
     ('After thinning','thin'),('Constructed pixel map','constructed'),('Raw edges','edges'),
     ('Strong / weak candidates','classification'),('Suppressed magnitude','magnitude'),('Gradient magnitude','gradient'),
@@ -21,10 +23,12 @@ class GenerateEdgesDialog(QDialog):
         super().__init__(window)
         self.node_id=node_id
         self.window,self.preview=window,window.preview
-        self.setWindowTitle('Canny Edge · Generate Edges');self.resize(340,780)
+        self.setWindowTitle('Canny Edge · Generate and fit');self.resize(380,780)
         self.setWindowModality(Qt.WindowModal)
-        layout=QVBoxLayout(self)
-        note=QLabel('Generate from this Canny transform’s input. Review its pixels, nodes and chains in the Canny graph tab.');note.setWordWrap(True);layout.addWidget(note)
+        root=QVBoxLayout(self)
+        scroll=QScrollArea();scroll.setWidgetResizable(True);panel=QWidget();scroll.setWidget(panel)
+        root.addWidget(scroll);layout=QVBoxLayout(panel)
+        note=QLabel('Generate from this Canny transform’s input. Review fitted geometry in the Canny graph tab. Apply retains pixels and geometry; styled curve output follows in step 5.');note.setWordWrap(True);layout.addWidget(note)
         form=QFormLayout();layout.addLayout(form)
         self.width_input=QSpinBox();self.height_input=QSpinBox()
         for c in (self.width_input,self.height_input):c.setRange(1,32768);c.setValue(512)
@@ -34,6 +38,8 @@ class GenerateEdgesDialog(QDialog):
         form.addRow('Gaussian radius',self.radius);form.addRow('Kernel width',self.kernel)
         form.addRow('Low threshold',self.low);form.addRow('High threshold',self.high)
         self.normalize=QCheckBox();form.addRow('Normalize contrast',self.normalize)
+        self.tolerance=self.number(.1,10,1.2,3);self.preference=self.number(.1,100,1.2,3)
+        form.addRow('Line Tolerance (pixels)',self.tolerance);form.addRow('Curve Preference',self.preference)
         self.stage=QComboBox()
         for title,value in STAGES:self.stage.addItem(title,value)
         form.addRow('Review stage',self.stage)
@@ -41,12 +47,14 @@ class GenerateEdgesDialog(QDialog):
         for label,value in (('View left',0),('View top',0),('View right',1),('View bottom',1)):
             c=self.number(0,1,value,3);form.addRow(label,c);self.region.append(c);c.valueChanged.connect(self.changed)
         note=QLabel('View bounds zoom into the full working map. Edge detection and connectivity use the whole map.');note.setWordWrap(True);layout.addWidget(note)
-        legend=QLabel('Nodes: red · Loop starts: cyan\nAdditional branch nodes: amber');layout.addWidget(legend)
+        legend=QLabel('Fits: straight amber · quadratic mint\nVertices red · control points violet\nNodes: red · loop starts cyan · branches amber');layout.addWidget(legend)
+        layout=root
         self.progress=QProgressBar();layout.addWidget(self.progress)
         self.status=QLabel('Ready to generate.');self.status.setWordWrap(True);layout.addWidget(self.status)
         row=QHBoxLayout();layout.addLayout(row)
         self.generate_button=QPushButton('Generate');self.cancel=QPushButton('Cancel draft');self.cancel.setEnabled(False)
         row.addWidget(self.generate_button);row.addWidget(self.cancel)
+        self.refit_button=QPushButton('Refit current chains');layout.addWidget(self.refit_button)
         row=QHBoxLayout();layout.addLayout(row)
         self.keep=QPushButton('Apply');self.revert=QPushButton('Cancel and restore')
         row.addWidget(self.keep);row.addWidget(self.revert)
@@ -59,6 +67,8 @@ class GenerateEdgesDialog(QDialog):
         self.poll=QTimer(self);self.poll.setInterval(30);self.poll.timeout.connect(self.refresh);self.poll.start()
         for c in (self.width_input,self.height_input,self.radius,self.kernel,self.low,self.high):c.valueChanged.connect(self.schedule)
         self.normalize.toggled.connect(self.schedule);self.stage.currentIndexChanged.connect(self.changed)
+        self.tolerance.valueChanged.connect(self.schedule);self.preference.valueChanged.connect(self.schedule)
+        self.refit_button.clicked.connect(self.refit)
         self.generate_button.clicked.connect(self.generate);self.cancel.clicked.connect(self.cancel_job)
         self.keep.clicked.connect(self.accept);self.revert.clicked.connect(self.reject)
 
@@ -69,7 +79,8 @@ class GenerateEdgesDialog(QDialog):
     def settings(self):
         return replace(self.node().generation,size=(self.width_input.value(),self.height_input.value()),radius=self.radius.value(),
             kernel_width=self.kernel.value(),low_threshold=self.low.value(),high_threshold=self.high.value(),
-            contrast_normalized=self.normalize.isChecked(),legacy_build=True)
+            contrast_normalized=self.normalize.isChecked(),legacy_build=True,
+            line_tolerance=self.tolerance.value(),curve_preference=self.preference.value())
 
     def node(self):return self.window.canny_node(self.node_id)
 
@@ -78,7 +89,8 @@ class GenerateEdgesDialog(QDialog):
     def load_settings(self,settings):
         for c,value in ((self.width_input,settings.size[0]),(self.height_input,settings.size[1]),
             (self.radius,settings.radius),(self.kernel,settings.kernel_width),
-            (self.low,settings.low_threshold),(self.high,settings.high_threshold)):
+            (self.low,settings.low_threshold),(self.high,settings.high_threshold),
+            (self.tolerance,settings.line_tolerance),(self.preference,settings.curve_preference)):
             with QSignalBlocker(c):c.setValue(value)
         with QSignalBlocker(self.normalize):self.normalize.setChecked(settings.contrast_normalized)
 
@@ -123,8 +135,19 @@ class GenerateEdgesDialog(QDialog):
             self.cancel_job();self.request_error=str(exc);self.status.setText(str(exc))
         self.changed.emit()
 
+    def refit(self):
+        # Refit is available only for the displayed detector/grid. Changed input
+        # or detector controls belong to Generate, never an implicit redetection.
+        if not self.accepted or self.stale:return
+        if self.settings().raster_settings()!=self.accepted_settings.raster_settings():
+            self.status.setText('Generate the changed detector settings before refitting.');return
+        self.generate()
+
     def refresh(self):
         if not self.session:return
+        self.refit_button.setEnabled(bool(self.accepted and not self.stale and
+            self.accepted_settings and self.settings().raster_settings()==self.accepted_settings.raster_settings() and
+            not (self.job and self.job.status=='pending')))
         if self.request_error:self.status.setText(self.request_error);return
         if not self.job:return
         self.cancel.setEnabled(self.job.status=='pending')
@@ -135,7 +158,10 @@ class GenerateEdgesDialog(QDialog):
             if self.accepted is not self.job.result:self.accepted=self.job.result;self.stale=False;self.changed.emit()
             s=self.accepted.statistics
             self.status.setText('Input changed. Generate Edges again to update this drawing.' if self.stale else
-                f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains")
+                f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains\n"
+                f"{s['fit_lines']:,} straight fits → {s['fit_segments']:,} segments ({s['fit_curves']:,} quadratics)\n"
+                f"Maximum source-chain error: {s['fit_max_error']:.3f} pixels"+
+                ('\nLegacy fallback exceeds fitting tolerance.' if s['fit_max_error']>self.accepted.settings.line_tolerance*self.accepted.settings.curve_preference+.001 else ''))
         elif self.job.status=='pending':
             label='Draft · previous drawing displayed' if self.accepted else (
                 'Draft raster preview' if self.job.raster_job.status=='ready' else 'Generating edges')

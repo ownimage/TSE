@@ -34,17 +34,32 @@ try:
     dialog=window.canny_dialogs[a.drawing_id]
     assert dialog.isVisible() and window.preview_tabs.currentIndex()==2
     dialog.width_input.setValue(160);dialog.height_input.setValue(128)
-    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
+    wait_for(lambda:not dialog.coalesce.isActive() and dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
     draft=dialog.accepted;assert draft.statistics['chains']>0 and r.canny_result(a) is None
     assert window.preview.export_image((160,128),1).tobytes()==before
     owner=r.pixel_graphs;dispatches=owner.counters.dispatches
     for i in range(dialog.stage.count()):
         dialog.stage.setCurrentIndex(i);window.preview.repaint();app.processEvents()
+    assert draft.statistics['fit_segments']>0 and draft.statistics['fit_curves']>0
+    graph=draft.buffer('chain_pixels');lines=draft.buffer('line_segments')
+    runs=(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
+    line_builds=owner.counters.line_builds
+    dialog.preference.setValue(1.8)
+    wait_for(lambda:dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
+    draft=dialog.accepted
+    assert draft.buffer('chain_pixels') is graph and draft.buffer('line_segments') is lines
+    assert owner.counters.line_builds==line_builds
+    assert runs==(r.neighborhood.counters.convolution_runs,r.neighborhood.counters.gradient_runs)
+    dialog.preference.setValue(1.2)
+    wait_for(lambda:not dialog.coalesce.isActive() and dialog.job is not None and dialog.job.status=='ready');dialog.refresh();draft=dialog.accepted
+    assert draft.buffer('chain_pixels') is graph
+    dispatches=owner.counters.dispatches
     dialog.region[0].setValue(.15);dialog.region[1].setValue(.1)
     assert owner.counters.dispatches==dispatches
-    dialog.stage.setCurrentIndex(0)
+    dialog.stage.setCurrentIndex(dialog.stage.findData('fit_controls'))
     out=Path('.test-output');out.mkdir(exist_ok=True)
     dialog.grab().save(str(out/'generate-edges-dialog.png'))
+    window.grab().save(str(out/'fitted-curves-main.png'))
     QTest.mouseClick(dialog.keep,Qt.LeftButton)
     assert not dialog.isVisible() and window.preview_tabs.currentIndex()==1
     a=controls.selected_canny();result=r.canny_result(a);assert result and result.revision==draft.revision

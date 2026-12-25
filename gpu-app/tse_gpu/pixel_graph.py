@@ -20,12 +20,20 @@ class GraphSettings(CannySettings):
     # at the reset/cleanup boundary with this false.
     legacy_build: bool = True
     max_graph_batches: int = 16384
+    line_tolerance: float = 1.2
+    curve_preference: float = 1.2
+    max_fit_batches: int = 262144
 
     def __post_init__(self):
         super().__post_init__()
         if type(self.legacy_build) is not bool:raise ValueError('Legacy construction must be a boolean.')
         if type(self.max_graph_batches) is not int or not 1<=self.max_graph_batches<=1_000_000:
             raise ValueError('Graph work limit must be between 1 and 1000000 batches.')
+        for name,low,high in (('line_tolerance',.1,10),('curve_preference',.1,100)):
+            if not math.isfinite(getattr(self,name)) or not low<=getattr(self,name)<=high:
+                raise ValueError(f'{name} must be between {low} and {high}.')
+        if type(self.max_fit_batches) is not int or not 1<=self.max_fit_batches<=1_000_000:
+            raise ValueError('Fit work limit must be between 1 and 1000000 batches.')
 
     def raster_settings(self):
         return CannySettings(**{f.name:getattr(self,f.name) for f in fields(CannySettings)})
@@ -40,6 +48,10 @@ class GraphCounters:
     builds: int = 0
     cache_hits: int = 0
     cancellations: int = 0
+    fit_dispatches: int = 0
+    refits: int = 0
+    line_builds: int = 0
+    curve_builds: int = 0
 
 
 class GraphResult(NeighborhoodResult):
@@ -66,10 +78,11 @@ class GraphResult(NeighborhoodResult):
 
 
 class GraphJob:
-    def __init__(self,owner,node_id,generation,prefix,settings,raster_job):
+    def __init__(self,owner,node_id,generation,prefix,settings,raster_job,reuse=None):
         self.owner,self.node_id,self.generation=owner,node_id,generation
         self.prefix,self.settings,self.raster_job=prefix,settings,raster_job
-        self.key=('pixel-graph-v1',raster_job.key,settings.legacy_build,settings.max_graph_batches)
+        self.graph_key=('pixel-graph-v1',raster_job.key,settings.legacy_build,settings.max_graph_batches)
+        self.key=(self.graph_key,'fit-v1',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
         self.status,self.error,self.result='pending','',None
         self.planes,self.buffers,self.scratch={},{},{}
         self.fence,self.submitted=None,False
@@ -77,7 +90,9 @@ class GraphJob:
         self.stage_name='Raster detector'
         self.stage_fraction=0.
         self.batches=0
+        self.fit_batches=0
         self.bindings,self.samplers,self.images,self.uniform_values={},{},{},{}
+        self.reuse=reuse.clone() if reuse else None
         self.iterator=self._run()
 
     @property
@@ -106,6 +121,7 @@ class GraphJob:
         if self.fence:self.owner.gl.delete_fence(self.fence);self.fence=None
         for value in self.scratch.values():value.release()
         self.scratch.clear()
+        if self.reuse:self.reuse.release();self.reuse=None
         if not published:
             for value in self.planes.values():value.release()
             for value in self.buffers.values():value.release()
@@ -131,8 +147,12 @@ class GraphJob:
         self.owner.ctx.memory_barrier(moderngl.SHADER_STORAGE_BARRIER_BIT |
             moderngl.SHADER_IMAGE_ACCESS_BARRIER_BIT | moderngl.TEXTURE_FETCH_BARRIER_BIT)
         self.owner.counters.dispatches+=1;self.submitted=True;self.batches+=1
-        if self.batches>self.settings.max_graph_batches:
-            raise RuntimeError('Pixel graph work limit reached; the previous accepted graph is retained.')
+        fitting=self.stage_name.startswith('Fitting')
+        if fitting:self.fit_batches+=1
+        if ((self.fit_batches>self.settings.max_fit_batches) if fitting else
+                (self.batches>self.settings.max_graph_batches)):
+            stage='GPU fitting' if fitting else 'Pixel graph'
+            raise RuntimeError(f'{stage} work limit reached; the previous accepted drawing is retained.')
 
     def _linear(self,p,count,**values):
         self._set(p,**values,count=count)
@@ -260,6 +280,16 @@ class GraphJob:
             if state[5]==0:break
 
     def _run(self):
+        if self.reuse:
+            self.planes={k:v.retain() for k,v in self.reuse.planes.items()}
+            self.buffers={k:v.retain() for k,v in self.reuse.buffers.items() if not k.startswith(('fit_','line_'))}
+            self.statistics={k:v for k,v in self.reuse.statistics.items() if not k.startswith('fit_')}
+        else:
+            yield from self._graph()
+        from .curve_fitting import fit_graph
+        yield from fit_graph(self)
+
+    def _graph(self):
         while self.raster_job.status in ('pending','waiting'):yield False
         if self.raster_job.status!='ready':raise RuntimeError(self.raster_job.error or 'Raster generation was cancelled.')
         raster=self.raster_job.result
@@ -324,7 +354,7 @@ class GraphJob:
         state=yield from self._wait(self.scratch['state'].buffer,16)
         if state[4]:raise RuntimeError(f'Invalid GPU graph output ({state[4]}).')
         self.statistics.update(node_contacts=state[10],structural_nodes=state[11],cleanup_events=state[5])
-        self.stage_fraction=1.
+        self.stage_fraction=.9
 
 
 class PixelGraphs:
@@ -333,13 +363,16 @@ class PixelGraphs:
         self.raster=renderer.neighborhood;self.gl=self.raster.gl
         caps=renderer.compute_capabilities.limits
         if (caps['GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS']<256 or caps['GL_MAX_COMPUTE_WORK_GROUP_SIZE'][0]<256
-                or caps['GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS']<7 or caps['GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS']<7):
-            raise ComputeUnavailable('Pixel graphs require 256-thread workgroups and seven SSBO bindings/blocks.')
+                or caps['GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS']<8 or caps['GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS']<8):
+            raise ComputeUnavailable('Pixel graphs and fitting require 256-thread workgroups and eight SSBO bindings/blocks.')
+        if self.ctx.info.get('GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS',0)<1:
+            raise ComputeUnavailable('Fitted geometry review requires one vertex-stage SSBO block.')
         self.counters=GraphCounters();self.programs={};self.entries={};self.retired=[];self.checkpoints=[]
         self.generation=0;self.closed=False;self.round_robin=0
         try:
-            for name in ('scan','cleanup','map','components','pack','chains','chain_fill','adjacency','order'):
+            for name in ('scan','cleanup','map','components','pack','chains','chain_fill','adjacency','order','fit','fit_pack','fit_merge','fit_merge_fill'):
                 source=(Path(__file__).with_name('shaders')/f'canny_graph_{name}.glsl').read_text()
+                if name=='fit':source=source.replace('// FIT_MATH',(Path(__file__).with_name('shaders')/'canny_fit_math.glsl').read_text())
                 self.programs[name]=self.ctx.compute_shader(source);self.counters.shader_builds+=1
         except Exception:
             for p in self.programs.values():p.release()
@@ -355,7 +388,8 @@ class PixelGraphs:
         if self.closed:raise RuntimeError('Pixel graph resources were released.')
         if not isinstance(settings,GraphSettings):raise ValueError('GraphSettings are required.')
         raster=self.raster.request('graph:'+node_id,prefix,settings.raster_settings())
-        key=('pixel-graph-v1',raster.key,settings.legacy_build,settings.max_graph_batches)
+        graph_key=('pixel-graph-v1',raster.key,settings.legacy_build,settings.max_graph_batches)
+        key=(graph_key,'fit-v1',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
         entry=self.entries.setdefault(node_id,SimpleNamespace(pending=None,result=None,completed=None))
         if entry.pending and entry.pending.key==key:return entry.pending
         if entry.result and entry.result.key==key:
@@ -363,7 +397,9 @@ class PixelGraphs:
             self.counters.cache_hits+=1;return entry.completed
         if entry.pending:self.cancel(entry.pending,cancel_raster=False)
         self.generation+=1
-        job=GraphJob(self,node_id,self.generation,tuple(prefix),settings,raster)
+        reuse=entry.result if entry.result and entry.result.key[0]==graph_key else None
+        job=GraphJob(self,node_id,self.generation,tuple(prefix),settings,raster,reuse)
+        if reuse:self.counters.refits+=1
         entry.pending=job;return job
 
     def checkpoint(self,node_id):

@@ -73,7 +73,7 @@ class TransformStack(QGroupBox):
             elif kind is Rotate:
                 hint = 'Positive turns rotate the image clockwise.'
             elif kind is CannyEdge:
-                hint = 'Generate and review edge pixels and chains.'
+                hint = 'Generate edges and review fitted lines and curves.'
             else:
                 hint = 'Top-left image coordinates: (0, 0) to (1, 1).'
             title = QLabel(kind.title + '\n' + hint)
@@ -104,7 +104,7 @@ class TransformStack(QGroupBox):
                 form.insertRow(1,self.canny_status)
                 for attr,label,signal in (
                     ('canny_generate_button','Generate Edges…',self.generateRequested),
-                    ('canny_review_button','Review pixels and chains',self.reviewRequested),
+                    ('canny_review_button','Review pixels, chains and curves',self.reviewRequested),
                     ('canny_keep_button','Keep current drawing',self.keepDrawingRequested),
                     ('canny_discard_button','Discard drawing',self.discardDrawingRequested)):
                     button=QPushButton(label);setattr(self,attr,button)

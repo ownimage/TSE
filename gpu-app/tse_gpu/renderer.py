@@ -34,6 +34,7 @@ class Renderer:
         self._canny_drawings = {}
         self._empty_canny = None
         self._diagnostic = None
+        self._fit_review = None
         self._prepare_stack(())
 
     def _compute_support(self):
@@ -236,6 +237,8 @@ class Renderer:
         """
         if len(region)!=4 or not (0<=region[0]<region[2]<=1 and 0<=region[1]<region[3]<=1):
             raise ValueError('Diagnostic region must be positive bounds in the unit square.')
+        if stage.startswith('fit_'):
+            return self._draw_fit_review(target,size,result,stage,region,viewport)
         modes={'input':0,'luminance':1,'normalized_luminance':1,'convolution_x':1,'convolution_y':1,
                'gradient_x':2,'gradient_y':3,'gradient':4,'magnitude':5,'classification':6,'edges':7,
                'histogram':8,'contrast_table':9,'constructed':10,'thin':10,'nodes':10,
@@ -273,6 +276,33 @@ class Renderer:
         program['region'].value=(region[0],1-region[3],region[2],1-region[1])
         vao.render(mode=moderngl.TRIANGLES,vertices=3)
 
+    def _draw_fit_review(self,target,size,result,stage,region,viewport):
+        if stage not in ('fit_lines','fit_curves','fit_controls','fit_compare'):
+            raise ValueError('Unknown fitting review stage.')
+        if 'fit_segments' not in result.buffers:return
+        if stage=='fit_compare':self.draw_canny_stage(target,size,result,'chains',region,viewport)
+        else:
+            target.use();self.ctx.viewport=viewport or (0,0,*size)
+            self.ctx.clear(.035,.045,.055,1.,viewport=self.ctx.viewport)
+        if self._fit_review is None:
+            shaders=Path(__file__).with_name('shaders')
+            p=self.ctx.program(vertex_shader=(shaders/'canny_fit_review.vert').read_text(),
+                fragment_shader=(shaders/'canny_fit_review.frag').read_text())
+            try:v=self.ctx.vertex_array(p,[])
+            except Exception:p.release();raise
+            self._fit_review=p,v
+        p,v=self._fit_review
+        self.ctx.disable(moderngl.BLEND|moderngl.DEPTH_TEST|moderngl.CULL_FACE)
+        p['output_size'].value=size;p['aspect'].value=result.settings.size[0]/result.settings.size[1]
+        p['region'].value=(region[0],1-region[3],region[2],1-region[1])
+        result.buffer('line_segments' if stage=='fit_lines' else 'fit_segments').bind_to_storage_buffer(0)
+        n=result.statistics['fit_lines' if stage=='fit_lines' else 'fit_segments']
+        if not n:return
+        if stage=='fit_controls':
+            p['mode'].value=1;v.render(mode=moderngl.TRIANGLES,vertices=12,instances=n)
+        p['mode'].value=0;v.render(mode=moderngl.TRIANGLES,vertices=288,instances=n)
+        p['mode'].value=2;v.render(mode=moderngl.TRIANGLES,vertices=18,instances=n)
+
     def release(self):
         for result,_ in self._canny_drawings.values():result.release()
         self._canny_drawings.clear()
@@ -280,6 +310,8 @@ class Renderer:
         if self._diagnostic:
             program,vao=self._diagnostic
             vao.release();program.release();self._diagnostic=None
+        if self._fit_review:
+            p,v=self._fit_review;v.release();p.release();self._fit_review=None
         if self._pixel_graphs:
             self._pixel_graphs.release()
         if self._neighborhood:

@@ -407,3 +407,35 @@ required working directory. JavaFX 11 needs this writable native cache when run
 in the workspace sandbox. The exec plugin was cached online once before using
 the existing offline run command. Build output: perception/target/FXPerception.jar;
 build log: .java-tools/build-perception.log. No system Java/PATH settings changed.
+
+Step 4 now implements GPU straight/corner approximation, deterministic degree-two
+chain merging and quadratic Bézier fitting in `tse_gpu/curve_fitting.py` and
+`canny_graph_fit*.glsl`. Generate Edges exposes Line Tolerance (working pixels),
+Curve Preference, fitted curves/vertices, curves over chains, control polygons
+and straight fits in the same main Canny graph preview/context. Apply retains
+geometry; normal preview/export still evaluates cleaned pixels. Styled geometry
+sampling/indexing is step 5; manual vertex tools and persistence remain later.
+Do not describe diagnostic tessellation as the completed styled evaluator.
+
+Fitting follows the active Java greedy/corner/approximateCurvesOnly path, including
+legacy first-span fallback and control-polygon lengths/start positions. The review
+reports maximum source-chain error and identifies tolerance-exceeding fallbacks.
+Closed fitting paths use Java neighbor-direction order. Degree-two merges preserve
+established vertices and actually orient both inputs; Java's unused oriented
+temporaries are an explicit correction covered separately from the pinned captures.
+Each compute group has 64 lanes and at most 1024 continuation events; dispatches
+handle at most 32 chains. Count/scan/fill compacts output; production reads only
+compact statuses/counts. The separate fit guard is 262144 dispatches. Eight compute
+SSBO bindings/blocks and one vertex-stage SSBO are explicitly required for fitting
+and its visible review. All payload shares the existing 256 MiB budget.
+
+Tolerance edits reuse raster/raw graph resources. Preference edits additionally
+reuse the exact retained line/vertex/merged-path objects. Shared records stay
+immutable; drafts, cancellation, failure and pinned checkpoint restore preserve
+accepted geometry and metadata. No source/image/geometry readback is introduced.
+See `gpu-app/docs/canny/step-4.md` and its benchmark capture for layouts, measured
+RTX 4090 results, legacy details and the still-untested Intel UHD 620/Linux targets.
+Run the 93-test suite and all five smoke suites when changing fitting/integration.
+Eight fitting tests cover Java captures, independent errors/bounds and non-square
+guides, directed/closed merges, degeneracies, cache reuse, cancellation and guards;
+the node-owned generation smoke also exercises all fitting views and preference edits.
