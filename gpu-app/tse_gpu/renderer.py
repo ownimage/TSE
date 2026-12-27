@@ -1,6 +1,8 @@
 """GL resources owned by one current context; no Qt or CPU pixel transforms."""
 from pathlib import Path
 from collections import OrderedDict
+import hashlib
+import json
 import math
 import moderngl
 
@@ -28,6 +30,8 @@ class Renderer:
         self.readback_count = 0
         self.uniform_writes = 0
         self.source_generation = 0
+        self.source_digest = None
+        self.drawing_io = dict(saves=0,loads=0,read_bytes=0,write_bytes=0)
         self._compute = None
         self._neighborhood = None
         self._pixel_graphs = None
@@ -96,6 +100,20 @@ class Renderer:
     def canny_input(self,prefix):
         return self.source_generation,self.dependency_values(prefix)
 
+    def portable_canny_input(self,prefix):
+        """File provenance uses content, never context-local generations/handles."""
+        nodes=[]
+        for node in prefix:
+            if not node.enabled:continue
+            item={'type':type(node).__name__,'uniforms':list(uniforms(node).items())}
+            if isinstance(node,CannyEdge):
+                from dataclasses import asdict
+                result=self.canny_result(node)
+                item.update(drawing=getattr(result,'content_id',None),
+                    styles=[asdict(s) for s in node.chain_styles])
+            nodes.append(item)
+        return json.loads(json.dumps({'source_rgba_sha256':self.source_digest,'prefix':nodes},sort_keys=True))
+
     def commit_canny(self,node,result):
         pinned=self.pixel_graphs.pin(result)
         try:self.canny_styles.get(node)
@@ -109,11 +127,15 @@ class Renderer:
         if not asset:return False
         current=self.canny_input(prefix)
         original=asset[0].input_key[0],asset[0].input_key[3]
+        portable=self.portable_canny_input(prefix)
+        if portable==getattr(asset[0],'provenance',None) or portable==getattr(asset[0],'acknowledged_provenance',None):return False
         return current!=asset[1] and current!=original
 
     def keep_canny(self,node,prefix):
         asset=self._canny_drawings.get(node.drawing_id)
-        if asset:self._canny_drawings[node.drawing_id]=(asset[0],self.canny_input(prefix))
+        if asset:
+            asset[0].acknowledged_provenance=self.portable_canny_input(prefix)
+            self._canny_drawings[node.drawing_id]=(asset[0],self.canny_input(prefix))
 
     def remove_canny(self,drawing_id):
         old=self._canny_drawings.pop(drawing_id,None)
@@ -211,6 +233,8 @@ class Renderer:
         self.upload_count += 1
         self.upload_bytes += len(rgba)
         self.source_generation += 1
+        digest=hashlib.sha256(bytes(str(tuple(size)),'ascii'));digest.update(rgba)
+        self.source_digest = digest.hexdigest()
 
     def _set(self, name, value):
         if self._uniforms.get(name) != value:
@@ -318,8 +342,8 @@ class Renderer:
         target.use();self.ctx.viewport=viewport or (0,0,*size)
         self.ctx.disable(moderngl.BLEND|moderngl.DEPTH_TEST|moderngl.CULL_FACE)
         self.texture.use(0)
-        result.texture('edges').use(1)
-        result.buffer('histogram').bind_to_storage_buffer(0)
+        result.texture('edges' if mode<10 else 'cleaned').use(1)
+        result.buffer('histogram' if mode<10 else 'geometry_data').bind_to_storage_buffer(0)
         if texture:texture.use(1 if mode>=6 else 0)
         gain=1.
         if mode==1:

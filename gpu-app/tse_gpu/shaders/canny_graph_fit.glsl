@@ -23,7 +23,14 @@ uniform int mode;
 uniform bool lines_only;
 uniform bool constraints_enabled;
 uniform usampler2D authored_constraints;
-shared Task t;
+// Keep continuation mutations private to lane zero. Publish whole vectors at
+// event boundaries: component stores into a shared struct are miscompiled by
+// Mesa's D3D12 path (one component overwrites the complete shared vector).
+Task t;
+shared uvec4 taskA,taskB,taskC;
+shared vec4 taskError,taskCP;
+void publishTask(){taskA=t.a;taskB=t.b;taskC=t.c;taskError=t.error;taskCP=t.cp;}
+void receiveTask(){t.a=taskA;t.b=taskB;t.c=taskC;t.error=taskError;t.cp=taskCP;}
 shared uvec4 head;
 shared bool reversed;
 shared float sums[64],maxima[64],minima[64];
@@ -90,7 +97,7 @@ void main() {
         reversed=head.y>0u && chains[2u*chain+1u].y!=0u && (chains[2u*chain+1u].w&0x80000000u)==0u && direction(pixels[head.x],pixels[head.x+head.y-2u])<direction(pixels[head.x],pixels[head.x+1u]);
         if(mode==0 || mode==2 || mode==3) {t.a=uvec4(mode==0?1u:mode==3?10u:4u,0u,1u,0u);t.b=uvec4(mode==0?1u:line_counts[chain],mode==3?1u:0u,0u,0u);t.c=uvec4(0u);t.error=vec4(0.);t.cp=vec4(0.);if(mode==0 && head.y>0u) vertices[head.x]=uvec4(0u);if(head.y<=1u) {t.a.x=9u;t.b.x=head.y;if(mode==0) line_counts[chain]=head.y;}}
     }
-    barrier();
+    if(lane==0u)publishTask();barrier();receiveTask();
     if(mode!=1) {if(lane==0u) tasks[chain]=t;return;}
     for(int event=0;event<1024;++event) {
         if(t.a.x==9u) break;
@@ -181,7 +188,7 @@ void main() {
             } else if(phase==15u){++t.b.z;nextCorner();
             }
         }
-        barrier();
+        if(lane==0u)publishTask();barrier();receiveTask();
     }
     if(lane==0u) {tasks[chain]=t;if(t.a.x!=9u) atomicAdd(state[0],1u);}
 }

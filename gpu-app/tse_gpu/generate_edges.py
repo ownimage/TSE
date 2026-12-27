@@ -117,7 +117,7 @@ class GenerateEdgesDialog(QDialog):
             self.keep.setEnabled(False);self.coalesce.start(0)
 
     def schedule_fit(self,*_):
-        if hasattr(self.accepted,'editor_version') and self.job is None:
+        if self.accepted and (hasattr(self.accepted,'editor_version') or 'input' not in self.accepted.planes) and self.job is None:
             self.keep.setEnabled(False)
             self.status.setText('Refit current chains opens the authored drawing editor. Generate replaces its pixels from the image input.')
         else:self.schedule()
@@ -126,7 +126,7 @@ class GenerateEdgesDialog(QDialog):
         current=self.preview.renderer.canny_input(self.prefix())
         changed=current!=self.last_input;self.last_input=current
         if self.accepted and self.accepted.valid:
-            self.stale=(self.accepted.input_key[0],self.accepted.input_key[3])!=current
+            self.stale=self.preview.renderer.canny_stale(self.node(),self.prefix())
         if self.session and changed:self.schedule()
         self.changed.emit()
 
@@ -147,7 +147,7 @@ class GenerateEdgesDialog(QDialog):
         if not self.accepted or self.stale:return
         if self.settings().raster_settings()!=self.accepted_settings.raster_settings():
             self.status.setText('Generate the changed detector settings before refitting.');return
-        if hasattr(self.accepted,'editor_version') and self.job is None:
+        if (hasattr(self.accepted,'editor_version') or 'input' not in self.accepted.planes) and self.job is None:
             settings=self.settings();self.reject();self.window.edit_drawing(self.node_id)
             editor=self.window.drawing_editor
             if editor is None:return
@@ -189,6 +189,14 @@ class GenerateEdgesDialog(QDialog):
         result=self.accepted if self.session else self.preview.renderer.canny_result(self.node())
         result=result if result and result.valid else None
         stage=self.stage.currentData()
+        if result:
+            base=result.base if hasattr(result,'base') else result
+            saved='input' not in base.planes
+            supported={'fit_curves','fit_compare','fit_controls','fit_lines','chains','graph','components','cleaned'}
+            for i in range(self.stage.count()):
+                self.stage.model().item(i).setEnabled(not saved or self.stage.itemData(i) in supported)
+            if saved and stage not in supported:
+                self.stage.setCurrentIndex(0);stage='fit_curves'
         # Show an explicitly labelled draft raster during the first graph build.
         if result is None and self.job and self.job.status=='pending' and self.job.raster_job.status=='ready':
             result=self.job.raster_job.result;stage='edges'

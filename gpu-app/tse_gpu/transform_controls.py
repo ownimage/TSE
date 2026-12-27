@@ -21,6 +21,9 @@ class TransformStack(QGroupBox):
     keepDrawingRequested = Signal(str)
     discardDrawingRequested = Signal(str)
     chainSelectionRequested = Signal(str,int)
+    saveDrawingRequested = Signal(str)
+    loadDrawingRequested = Signal(str)
+    duplicateRequested = Signal()
 
     def __init__(self):
         super().__init__('2 · Transform stack')
@@ -58,6 +61,9 @@ class TransformStack(QGroupBox):
         for button in (self.up_button, self.down_button, self.remove_button):
             actions.addWidget(button)
         layout.addLayout(actions)
+        self.duplicate_button=QPushButton('Duplicate selected transform')
+        self.duplicate_button.clicked.connect(self.duplicateRequested)
+        layout.addWidget(self.duplicate_button)
 
         self.editors = QWidget()
         editor_layout = QVBoxLayout(self.editors)
@@ -124,6 +130,8 @@ class TransformStack(QGroupBox):
                     ('canny_generate_button','Generate Edges…',self.generateRequested),
                     ('canny_review_button','Review pixels, chains and curves',self.reviewRequested),
                     ('canny_edit_button','Edit pixels and chains…',self.editRequested),
+                    ('canny_save_button','Save Canny Drawing…',self.saveDrawingRequested),
+                    ('canny_load_button','Load Canny Drawing…',self.loadDrawingRequested),
                     ('canny_keep_button','Keep current drawing',self.keepDrawingRequested),
                     ('canny_discard_button','Discard drawing',self.discardDrawingRequested)):
                     button=QPushButton(label);setattr(self,attr,button)
@@ -260,6 +268,7 @@ class TransformStack(QGroupBox):
         self.up_button.setEnabled(selected and row > 0)
         self.down_button.setEnabled(selected and row < len(self.nodes) - 1)
         self.remove_button.setEnabled(selected)
+        self.duplicate_button.setEnabled(selected)
         self.reset_button.setEnabled(selected)
         if not selected:
             self.show_editor(0)

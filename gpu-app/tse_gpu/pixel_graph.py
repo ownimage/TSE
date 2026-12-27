@@ -9,6 +9,7 @@ from types import MappingProxyType,SimpleNamespace
 import math
 import struct
 import moderngl
+from uuid import uuid4
 from .raster_canny import CannySettings,_Buffer
 from .neighborhood import NeighborhoodResult,_Plane
 from .gl_compute import ComputeUnavailable
@@ -62,6 +63,8 @@ class GraphResult(NeighborhoodResult):
         self.owner=owner
         self.statistics=MappingProxyType(dict(job.statistics))
         self.revision=job.generation
+        self.content_id=uuid4().hex
+        self.provenance=job.provenance
 
     def clone(self):
         if not self.valid:raise ValueError('The graph version was released.')
@@ -81,6 +84,7 @@ class GraphJob:
     def __init__(self,owner,node_id,generation,prefix,settings,raster_job,reuse=None,authored=False):
         self.owner,self.node_id,self.generation=owner,node_id,generation
         self.prefix,self.settings,self.raster_job=prefix,settings,raster_job
+        self.provenance=owner.renderer.portable_canny_input(prefix)
         self.graph_key=('pixel-graph-v1',raster_job.key,settings.legacy_build,settings.max_graph_batches)
         self.key=(self.graph_key,'fit-v2',settings.line_tolerance,settings.curve_preference,settings.max_fit_batches)
         self.status,self.error,self.result='pending','',None

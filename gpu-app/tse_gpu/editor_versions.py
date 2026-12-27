@@ -1,5 +1,6 @@
 """Immutable component/checkpoint ownership for a drawing editor session."""
 import math,struct
+from uuid import uuid4
 from .editor_directory import ComponentDirectory
 
 
@@ -95,9 +96,15 @@ class EditorAsset:
         self.key=(('authored-drawing',version.revision),)
         self.statistics=dict(base.statistics,chains=version.chains,fit_segments=version.segments,active_pixels=version.active_pixels,nodes=version.nodes)
         self.revisions=dict(base.revisions,authored=version.revision)
+        self.content_id=uuid4().hex
+        self.provenance=getattr(base,'provenance',None)
+        self.acknowledged_provenance=getattr(base,'acknowledged_provenance',None)
     def clone(self):
         if not self.valid:raise ValueError('Drawing was released.')
         copy=EditorAsset(self.owner,self,self.editor_version,self.planes);copy.settings=self.settings
+        copy.content_id=self.content_id
+        copy.provenance=self.provenance
+        copy.acknowledged_provenance=self.acknowledged_provenance
         return copy
     def texture(self,name):return self.planes[name].texture if name in self.planes else self.base.texture(name)
     def buffer(self,name):

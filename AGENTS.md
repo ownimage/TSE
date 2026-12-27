@@ -514,3 +514,38 @@ Run 114 tests and all seven real-Qt smoke suites, including `tests.smoke_editor`
 Windows RTX 4090 passed; Intel UHD 620 and Linux remain untested. System clipboard
 access is unavailable in the test environment; explicit diagnostic text/save
 fallback is verified. Drawing/project persistence remains milestone 7.
+
+Step 7 implements standalone `.tsecanny` Save/Load in each node's controls and
+Canny menu, plus Duplicate for implemented transforms. `drawing_file.py` owns
+versioned/bounded ZIP metadata and opaque payload I/O. Files retain authored maps,
+constraints, structural/geometry identities, component banks, detector/fit/style
+settings and source/prefix provenance. They exclude source images, GL handles,
+detector intermediates, undo history and disposable spatial indices. Loading uses
+GPU relocation and the existing index passes; never redetect, retrace or refit to
+reopen an asset. Do not add CPU pixel iteration to persistence. Keep stores a
+separate portable input acknowledgement without rewriting generation provenance.
+
+Loading publishes only a completed version, creates one outer Undo change, and
+preserves target node identity/Use. Saving atomically replaces the destination.
+Failed validation/allocation/index restoration preserves accepted data. File
+payload/JSON limits are 256/4 MiB; GPU budget and 16 MiB arena/pin limits still apply.
+Save/Load are explicit synchronous file operations. Loaded drawings expose retained
+graph/fit review only; detector diagnostics need Generate. Refit routes to the
+authored editor. Duplicate shares immutable records with independent node IDs and
+controls. Reset styles and Discard drawing remain separate. Removal also releases
+drawings that never opened a generation dialog. General project persistence,
+Java-project import and free Bézier handles remain separate work.
+
+Linux WSLg/Mesa D3D12 validation exposed corruption of component stores into the
+fitting shader's shared Task struct. Lane zero now mutates private continuation
+state and publishes whole shared vectors per event boundary. Preserve this bounded
+publication protocol; the captured fitting tests verify unchanged decisions.
+The 34k-pixel winding-path test has a 90-second deadline after measured 20.4 s
+Windows / 37.0 s WSLg completion with equal fitting dispatch counts. Production
+guards/invariants are unchanged. Ctrl+Y works alongside native Linux Redo.
+Each Qt preview wraps its actual current context through `moderngl.init_context`,
+avoiding GLX detection for a second Wayland/EGL widget.
+See `gpu-app/docs/canny/step-7.md`, its benchmark and platform validation record.
+Run 119 tests and all eight Qt smoke suites, including `tests.smoke_drawing_files`,
+when changing persistence/integration. WSLg's NVIDIA D3D12 results are distinct
+from native NVIDIA Linux-driver coverage; Intel UHD 620 remains a validation target.

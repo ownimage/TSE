@@ -81,7 +81,9 @@ class EditorCanvas(QWidget):
             if self.live:self.dialog.session.end_stroke(cancel=True)
             self.active=False;self.points=[];self.live=False;self.update();self.dialog.preview.update();return
         if event.matches(QKeySequence.Undo):self.dialog.undo();return
-        if event.matches(QKeySequence.Redo):self.dialog.redo();return
+        # Keep the advertised Ctrl+Y shortcut on Linux as well as its native
+        # Ctrl+Shift+Z binding returned by QKeySequence.Redo.
+        if event.matches(QKeySequence.Redo) or (event.key()==Qt.Key_Y and event.modifiers()==Qt.ControlModifier):self.dialog.redo();return
         super().keyPressEvent(event)
     def keyReleaseEvent(self,event):
         if event.key()==Qt.Key_Space:self.space=False

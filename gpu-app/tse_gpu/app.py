@@ -59,7 +59,12 @@ class Preview(QOpenGLWidget):
 
     def initializeGL(self):
         try:
-            self.renderer = Renderer(moderngl.create_context(require=330))
+            # Always wrap Qt's current context. create_context's process-global
+            # cached path switches back to GLX on a second Wayland/EGL widget.
+            moderngl.init_context()
+            context=moderngl.get_context()
+            if context.version_code<330:raise RuntimeError('Desktop OpenGL 3.3 is required.')
+            self.renderer = Renderer(context)
             device = self.renderer.device
             if any(s in device.lower() for s in ('llvmpipe', 'softpipe', 'software', 'gdi generic', 'swiftshader')):
                 raise RuntimeError(f'Hardware GPU required; detected {device}.')
@@ -235,6 +240,9 @@ class Window(QMainWindow):
         self.transform_stack.keepDrawingRequested.connect(self.keep_canny)
         self.transform_stack.discardDrawingRequested.connect(self.discard_canny)
         self.transform_stack.chainSelectionRequested.connect(self.inspect_canny_chain)
+        self.transform_stack.saveDrawingRequested.connect(self.save_canny_drawing)
+        self.transform_stack.loadDrawingRequested.connect(self.load_canny_drawing)
+        self.transform_stack.duplicateRequested.connect(self.duplicate_transform)
 
         output = QGroupBox('3 · Render output')
         form = QFormLayout(output)
@@ -336,12 +344,82 @@ class Window(QMainWindow):
         self.generate_edges_action.triggered.connect(self.generate_edges)
         self.canny_menu=self.menuBar().addMenu('Canny')
         self.canny_menu.addAction(self.generate_edges_action)
+        self.save_drawing_action=QAction('Save Canny Drawing…',self)
+        self.load_drawing_action=QAction('Load Canny Drawing…',self)
+        self.save_drawing_action.triggered.connect(lambda:self.save_canny_drawing())
+        self.load_drawing_action.triggered.connect(lambda:self.load_canny_drawing())
+        self.canny_menu.addAction(self.save_drawing_action);self.canny_menu.addAction(self.load_drawing_action)
         self.undo_drawing_action=QAction('Undo drawing change',self);self.undo_drawing_action.setShortcut('Ctrl+Z')
         self.redo_drawing_action=QAction('Redo drawing change',self);self.redo_drawing_action.setShortcut('Ctrl+Y')
         self.undo_drawing_action.triggered.connect(lambda:self.restore_drawing(False))
         self.redo_drawing_action.triggered.connect(lambda:self.restore_drawing(True))
         self.canny_menu.addAction(self.undo_drawing_action);self.canny_menu.addAction(self.redo_drawing_action)
         self.update_canny_controls()
+
+    def duplicate_transform(self):
+        from uuid import uuid4
+        controls=self.transform_stack;row=controls.list.currentRow()
+        if row<0 or self.drawing_editor:return
+        node=controls.nodes[row];copy=replace(node)
+        if isinstance(node,CannyEdge):
+            if controls.max_canny_nodes is not None and sum(isinstance(n,CannyEdge) for n in controls.nodes)>=controls.max_canny_nodes:
+                controls.validation_message.setText(f'This GPU supports at most {controls.max_canny_nodes} Canny nodes in one stack.');return
+            copy=replace(node,drawing_id=uuid4().hex)
+            try:
+                def clone():
+                    renderer=self.preview.renderer;asset=renderer._canny_drawings.get(node.drawing_id)
+                    if asset:
+                        renderer.commit_canny(copy,asset[0])
+                        renderer._canny_drawings[copy.drawing_id]=(renderer._canny_drawings[copy.drawing_id][0],asset[1])
+                self.preview.in_context(clone)
+            except Exception as exc:
+                controls.validation_message.setText(str(exc));return
+        controls.nodes=controls.nodes[:row+1]+(copy,)+controls.nodes[row+1:]
+        controls.refresh_list(row+1);controls.changed.emit(controls.nodes)
+
+    def save_canny_drawing(self,drawing_id=None):
+        node=self.canny_node(drawing_id) if drawing_id else self.transform_stack.selected_canny()
+        if node is None or self.drawing_editor:return
+        path,_=QFileDialog.getSaveFileName(self,'Save Canny Drawing','','Canny Drawing (*.tsecanny)')
+        if not path:return
+        if not Path(path).suffix:path+='.tsecanny'
+        try:
+            self.save_drawing_path(path,node.drawing_id)
+            self.statusBar().showMessage(f'Saved drawing · {path}')
+        except Exception as exc:QMessageBox.critical(self,'Could not save drawing',str(exc))
+
+    def save_drawing_path(self,path,drawing_id):
+        from .drawing_file import save_drawing
+        if self.drawing_editor:raise ValueError('Apply or cancel the editor before saving a drawing.')
+        node=self.canny_node(drawing_id)
+        self.preview.in_context(lambda:save_drawing(path,node,self.preview.renderer.canny_result(node)))
+
+    def load_canny_drawing(self,drawing_id=None):
+        node=self.canny_node(drawing_id) if drawing_id else self.transform_stack.selected_canny()
+        if node is None or self.drawing_editor:return
+        path,_=QFileDialog.getOpenFileName(self,'Load Canny Drawing','','Canny Drawing (*.tsecanny)')
+        if not path:return
+        try:
+            self.load_drawing_path(path,node.drawing_id)
+            self.statusBar().showMessage(f'Loaded drawing · {path}')
+        except Exception as exc:QMessageBox.critical(self,'Could not load drawing',str(exc))
+
+    def load_drawing_path(self,path,drawing_id):
+        from dataclasses import fields
+        from .drawing_file import read_drawing,upload_drawing
+        if self.drawing_editor:raise ValueError('Apply or cancel the editor before loading a drawing.')
+        package=read_drawing(path,drawing_id)
+        def load():
+            node,result=upload_drawing(self.preview.renderer,package)
+            try:
+                dialog=self.canny_dialogs.pop(drawing_id,None)
+                if dialog:
+                    dialog.reject();dialog.shutdown();dialog.hide();dialog.deleteLater()
+                changes={f.name:getattr(node,f.name) for f in fields(CannyEdge) if f.name not in ('drawing_id','enabled')}
+                self.commit_drawing(drawing_id,result,**changes)
+            finally:result.release()
+        self.preview.in_context(load)
+        self.update_edge_view();self.preview.update()
 
     def edit_drawing(self,drawing_id):
         if self.drawing_editor:self.drawing_editor.raise_();return
@@ -370,7 +448,7 @@ class Window(QMainWindow):
         def commit():
             before=self.drawing_snapshot(drawing_id);renderer=self.preview.renderer
             try:
-                if result:renderer.commit_canny(self.canny_node(drawing_id),result)
+                if result:renderer.commit_canny(replace(self.canny_node(drawing_id),**changes),result)
                 else:renderer.remove_canny(drawing_id)
                 if result and before[1] and result.input_key==before[1].input_key:
                     renderer._canny_drawings[drawing_id]=(renderer._canny_drawings[drawing_id][0],before[2])
@@ -445,6 +523,11 @@ class Window(QMainWindow):
         if self.preview.renderer:self.preview.in_context(prune_history)
         for uid in tuple(self.canny_dialogs):
             if uid not in live:self.canny_dialogs.pop(uid).dispose()
+        if self.preview.renderer:
+            def release_removed():
+                for uid in tuple(self.preview.renderer._canny_drawings):
+                    if uid not in live:self.preview.renderer.remove_canny(uid)
+            self.preview.in_context(release_removed)
         for dialog in self.canny_dialogs.values():
             if self.preview.renderer and self.source:dialog.upstream_changed()
         self.update_comparison()
@@ -523,6 +606,10 @@ class Window(QMainWindow):
         self.redo_drawing_action.setEnabled(not self.drawing_editor and self.drawing_position<len(self.drawing_history))
         controls=self.transform_stack;controls.canny_generate_button.setEnabled(available)
         result=renderer.canny_result(node) if node and renderer else None
+        can_load=bool(node and renderer and renderer.ctx.version_code>=430 and not self.drawing_editor)
+        self.load_drawing_action.setEnabled(can_load);controls.canny_load_button.setEnabled(can_load)
+        self.save_drawing_action.setEnabled(bool(result and not self.drawing_editor))
+        controls.canny_save_button.setEnabled(bool(result and not self.drawing_editor))
         controls.chain_available(node.drawing_id if node else None,result.revision if result else None,
             result.statistics['chains'] if result else 0)
         stale=bool(result and renderer.canny_stale(node,self.canny_prefix(node.drawing_id)))
@@ -559,7 +646,7 @@ class Window(QMainWindow):
         self.comparison_scope.setEnabled(not edges);self.show_guides.setEnabled(not edges)
         if edges:
             self.preview.overlay.set_scene(None,'after',False,cancel)
-            self.overlay_hint.setText('Node-local graph review. Save PNG includes applied Canny pixels from the complete transform stack.')
+            self.overlay_hint.setText('Node-local graph review. Save PNG includes the applied Canny drawing from the complete transform stack.')
             self.update_edge_view();return
         self.preview.canny_diagnostic=None
         nodes = self.transform_stack.nodes

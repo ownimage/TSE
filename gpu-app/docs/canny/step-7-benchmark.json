@@ -1,0 +1,46 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.7",
+  "device": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+  "gl_version": "4.3.0 NVIDIA 621.47",
+  "results": [
+    {
+      "size": [
+        512,
+        512
+      ],
+      "file_bytes": 123618,
+      "payload_read_bytes": 9540352,
+      "payload_upload_bytes": 9540352,
+      "save_ms": 51.923299999543815,
+      "read_validate_ms": 14.433000000281027,
+      "gpu_restore_and_index_ms": 54.693800000677584,
+      "detector_input_runs": 0,
+      "graph_builds": 0,
+      "line_builds": 0,
+      "retained_gpu_bytes": 26250976,
+      "peak_gpu_bytes": 26251488,
+      "output_identical": true
+    },
+    {
+      "size": [
+        1024,
+        1024
+      ],
+      "file_bytes": 422417,
+      "payload_read_bytes": 37956352,
+      "payload_upload_bytes": 37956352,
+      "save_ms": 70.88029999977152,
+      "read_validate_ms": 41.20400000101654,
+      "gpu_restore_and_index_ms": 27.032300000428222,
+      "detector_input_runs": 0,
+      "graph_builds": 0,
+      "line_builds": 0,
+      "retained_gpu_bytes": 54599392,
+      "peak_gpu_bytes": 54599904,
+      "output_identical": true
+    }
+  ],
+  "note": "Explicit synchronous save/read/upload only. GPU restores structural records and rebuilds disposable spatial indices; no detection, graph cleanup or fitting. Synthetic two-line maps include an authored endpoint edit. Timings include compression and owner-context transfers; not interactive frame latency.",
+  "larger_grids": "2048\u00b2 and 4096\u00b2 graph generation exceed the existing shared 256 MiB budget. Loading also reserves retained drawings/history and the fixed editor arena; failure retains the prior drawing."
+}

@@ -35,7 +35,7 @@ def rebuild(job,session):
         planes['edges']=mask
         materialized=SimpleNamespace(status='ready',error='',key=('authored-pixels',session.node.drawing_id,session.epoch),
             generation=base.revisions['raster'],cancel=lambda:None,
-            result=SimpleNamespace(planes=planes,buffers={'histogram':base.buffers['histogram']},input_key=session.base.input_key))
+            result=SimpleNamespace(planes=planes,buffers={k:v for k,v in base.buffers.items() if k=='histogram'},input_key=session.base.input_key))
         g.generation+=1;uid='editor-work:'+session.node.drawing_id
         settings=replace(w.settings,legacy_build=False,line_tolerance=session.node.generation.line_tolerance,curve_preference=session.node.generation.curve_preference)
         graph_job=GraphJob(g,uid,g.generation,(),settings,materialized,authored=True)

@@ -1,11 +1,12 @@
 # CannyEdge implementation plan
 
-Status: steps 0–6 are implemented. See [step 1 results and memory review](canny/step-1.md),
+Status: steps 0–7 are implemented. See [step 1 results and memory review](canny/step-1.md),
 [step 2 GPU raster Canny results](canny/step-2.md), [step 3 graph/visible generation](canny/step-3.md),
 [step 4 GPU fitting and visible review](canny/step-4.md), and
 [step 5 styled inverse sampling](canny/step-5.md), and
-[step 6 editor, exact history and memory limits](canny/step-6.md).
-Drawing/project persistence remains milestone 7.
+[step 6 editor, exact history and memory limits](canny/step-6.md), and
+[step 7 drawing files and platform validation](canny/step-7.md).
+Standalone drawing persistence is implemented. General project persistence remains separate work.
 Step 3's integration now lives in a functional Canny Edge transform: node-owned
 generation, applied pixel output, and graph review. See the
 [transform integration addendum](canny/step-3.md#canny-transform-integration).

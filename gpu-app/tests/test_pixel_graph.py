@@ -38,8 +38,8 @@ class PixelGraphTests(unittest.TestCase):
         self.r.release();self.target.release()
         self.assertEqual(self.ctx.error,'GL_NO_ERROR')
         self.assertEqual(self.r.neighborhood.counters.allocated_bytes,0)
-    def finish(self,job,expect='ready'):
-        deadline=time.monotonic()+30
+    def finish(self,job,expect='ready',*,timeout=30):
+        deadline=time.monotonic()+timeout
         while self.g.busy or self.r.neighborhood.busy:
             self.r.neighborhood.advance(self.target,64)
             try:self.g.advance(self.target,64)
@@ -134,7 +134,9 @@ class PixelGraphTests(unittest.TestCase):
             points.update((x,y) for x in range(1,w-1))
             x=w-2 if row%2==0 else 1
             points.update((x,yy) for yy in range(y,min(y+5,h-1)))
-        result=self.finish(self.inject('long',points,(w,h),legacy_build=False))
+        # 34k ordered pixels require ~15k fitting dispatches. Measured hardware
+        # WSLg/D3D12 takes 37 s; retain the guard and every structural assertion.
+        result=self.finish(self.inject('long',points,(w,h),legacy_build=False),timeout=90)
         self.assertEqual(result.statistics['chains'],1)
         self.assertGreater(result.statistics['ordered_pixels'],30000)
         self.invariants(result)

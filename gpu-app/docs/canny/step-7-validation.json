@@ -1,0 +1,152 @@
+{
+  "recorded_utc": "2026-12-27T10:53:12.809970+00:00",
+  "platforms": {
+    "windows": {
+      "runtime": {
+        "system": "Windows",
+        "release": "11",
+        "python": "3.14.7",
+        "vendor": "NVIDIA Corporation",
+        "renderer": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+        "opengl": "4.3.0 NVIDIA 621.47",
+        "packages": {
+          "PySide6": "6.12.1",
+          "moderngl": "5.13.0",
+          "glcontext": "3.3.0",
+          "Pillow": "13.0.0"
+        }
+      },
+      "unit_tests": {
+        "status": "passed",
+        "count": 119,
+        "seconds": 93.702,
+        "log": ".test-output/milestone-7-unit.log"
+      },
+      "qt_smoke_suites": {
+        "smoke_ui": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_ui.log"
+        },
+        "smoke_overlays": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_overlays.log"
+        },
+        "smoke_neighborhood": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_neighborhood.log"
+        },
+        "smoke_canny": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_canny.log"
+        },
+        "smoke_generate_edges": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_generate_edges.log"
+        },
+        "smoke_styled_canny": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_styled_canny.log"
+        },
+        "smoke_editor": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_editor.log"
+        },
+        "smoke_drawing_files": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-smoke_drawing_files.log"
+        }
+      },
+      "strengthened_persistence_followup": {
+        "status": "passed",
+        "count": 5,
+        "log": ".test-output/milestone-7-persistence-final.log"
+      }
+    },
+    "linux_wslg": {
+      "runtime": {
+        "system": "Linux",
+        "release": "6.6.87.2-microsoft-standard-WSL2",
+        "python": "3.12.3",
+        "vendor": "Microsoft Corporation",
+        "renderer": "D3D12 (NVIDIA GeForce RTX 4090)",
+        "opengl": "4.6 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.2",
+        "packages": {
+          "PySide6": "6.12.1",
+          "moderngl": "5.13.0",
+          "glcontext": "3.3.0",
+          "Pillow": "13.0.0"
+        },
+        "distribution": "Ubuntu 24.04.3 LTS"
+      },
+      "unit_tests": {
+        "status": "passed",
+        "count": 119,
+        "seconds": 147.175,
+        "log": ".test-output/milestone-7-linux-unit.log"
+      },
+      "qt_smoke_suites": {
+        "smoke_ui": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_ui.log"
+        },
+        "smoke_overlays": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_overlays.log"
+        },
+        "smoke_neighborhood": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_neighborhood.log"
+        },
+        "smoke_canny": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_canny.log"
+        },
+        "smoke_generate_edges": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_generate_edges.log"
+        },
+        "smoke_styled_canny": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_styled_canny.log"
+        },
+        "smoke_editor": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_editor.log"
+        },
+        "smoke_drawing_files": {
+          "status": "passed",
+          "log": ".test-output/milestone-7-linux-smoke_drawing_files.log"
+        }
+      },
+      "strengthened_persistence_followup": {
+        "status": "passed",
+        "count": 5,
+        "log": ".test-output/milestone-7-linux-persistence-final.log"
+      }
+    }
+  },
+  "linux_configuration": {
+    "display": "WSLg Wayland",
+    "host_gpu_driver": "NVIDIA 621.47",
+    "environment": {
+      "QT_QPA_PLATFORM": "wayland",
+      "LIBGL_ALWAYS_SOFTWARE": "0",
+      "GALLIUM_DRIVER": "d3d12",
+      "MESA_D3D12_DEFAULT_ADAPTER_NAME": "NVIDIA"
+    },
+    "default_software_renderer_rejected": "llvmpipe (LLVM 20.1.2, 256 bits)",
+    "setup": "Pinned requirements and pip installed only in ignored workspace .test-output/linux-venv; no system packages or driver settings changed. WSLg display sockets must be ready before opening Qt/GLX contexts."
+  },
+  "resolved_validation_findings": [
+    "Mesa D3D12 shared Task component corruption: lane-zero private mutation and whole-vector workgroup publication; captured fitting output unchanged.",
+    "34k-pixel path: 14975 fitting dispatches on both platforms, Windows 20.429 s / WSLg 37.048 s. Stress-case test deadline is 90 s; invariants and production guards remain unchanged.",
+    "Linux native redo differs: Ctrl+Y explicitly supported alongside QKeySequence.Redo.",
+    "Second Qt Wayland window: explicitly initialize ModernGL from the actual current EGL context instead of the process-global GLX detection path."
+  ],
+  "untested_targets": [
+    "Native NVIDIA Linux driver / native Linux desktop",
+    "Intel UHD 620 / smaller GPU",
+    "macOS (Canny requires OpenGL 4.3; no macOS backend)"
+  ],
+  "scope": "Standalone Canny drawings; general project persistence, Java project import and free Bezier handles remain outside this milestone."
+}

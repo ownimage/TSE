@@ -7,7 +7,8 @@ CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
 baselines and a test-only exporter. **Canny Edge** is available in the transform
 picker with generated pixels, fitted-geometry review, and analytic styled curve
-output and a node-local pixel/chain/vertex editor. Persistence remains milestone 7.
+output, a node-local pixel/chain/vertex editor, and versioned standalone drawing files.
+General project persistence remains separate work.
 Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
@@ -262,6 +263,7 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_generate_edges
 .\.venv\Scripts\python.exe -m tests.smoke_styled_canny
 .\.venv\Scripts\python.exe -m tests.smoke_editor
+.\.venv\Scripts\python.exe -m tests.smoke_drawing_files
 ```
 
 The existing transform tests cover control-space geometry/drag constraints and execute
@@ -293,7 +295,7 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 114 tests, including ten GPU editor tests, two persistent-directory tests and eight captured Canny contract tests,
+The full suite now has 119 tests, including five persistence tests, ten GPU editor tests, two persistent-directory tests and eight captured Canny contract tests,
 nine real-GL neighborhood tests, eleven raster Canny tests, six graph tests and
 six Canny transform integration tests, eight fitting tests and nine styled-sampling tests.
 `smoke_neighborhood` checks the Qt 4.3 context,
@@ -324,6 +326,48 @@ legacy /1000 lookup defect. `smoke_styled_canny` exercises the actual style tabs
 per-chain controls, exports, unchanged geometry/index/programs and guide exclusion.
 `smoke_editor` exercises pixel/chain gestures, vertices, local/outer history,
 zoom/pan/resize, Apply/Cancel and isolation from accepted exports.
+`smoke_drawing_files` exercises Save/Load through the actual node controls, fresh-window
+reopening, authored constraints, output equality, outer Undo/Redo, duplication,
+independent styles/Use/reset/removal and failed-load retention.
+
+Milestone 7 passed all 119 tests and eight Qt smoke suites on Windows 11 / RTX 4090
+(NVIDIA 621.47) and Ubuntu 24.04.3 under WSLg on the same GPU (Mesa 25.2.8 D3D12,
+OpenGL 4.6). See the [recorded platform results](docs/canny/step-7-validation.json).
+The WSLg run selected hardware with process-local `GALLIUM_DRIVER=d3d12`,
+`MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, `LIBGL_ALWAYS_SOFTWARE=0`, and
+`QT_QPA_PLATFORM=wayland`; its default llvmpipe renderer does not satisfy validation.
+Wait for WSLg's display sockets after distro startup. Native Linux driver/desktop
+and Intel UHD 620 validation remain outstanding. The long 34k-pixel stress case
+has a measured 37-second WSLg completion and a 90-second test deadline.
+
+## Saving Canny drawings
+
+Select a Canny Edge node and use **Save Canny Drawing…** or **Load Canny Drawing…**
+in its controls or the Canny menu. Files use `.tsecanny`. Apply or cancel an editor
+before saving; a generation draft stays private until Apply. Loading replaces the
+selected node's drawing/settings as one outer Undo change and preserves its Use state
+and node identity. Duplicate shares immutable drawing records until edited, with
+independent controls and a new node identity. Reset clears styles; Discard drawing
+removes the asset. Neither action is a detector regeneration.
+
+Files retain working dimensions, coordinate metric, original generation provenance,
+algorithm version, detector/fit/style settings, authored pixels, vertex constraints,
+chain overrides and exact structural/geometry/identity records. Reopening restores
+the retained drawing without detection or refitting. Spatial indices are rebuilt
+on GPU. Detector intermediate caches, source images, GL handles, programs and undo
+history are excluded. Reopen the source image separately; a changed input requires
+Generate Edges or Keep current drawing before PNG export. Keep acknowledges the
+new input while retaining the original generation provenance. Only retained graph/
+fit views are offered after reopening; Generate recreates detector diagnostics.
+
+Explicit Save/Load transfers opaque authored payloads for file I/O. Preview and
+interactive edits retain their GPU-only path. Saving uses a temporary file and
+atomic replacement. Loading validates version, metric, member sizes, checksums and
+record directories before allocation, then publishes the complete version. Errors
+leave the current drawing intact. GPU allocations and index scratch share the
+256 MiB budget; authored component banks also need room in the 16 MiB editor arena
+alongside pinned drawings/history. Save/Load are synchronous and may pause the UI
+for large files. See the [file format, platform validation and measurements](docs/canny/step-7.md).
 
 ## Current scope
 
