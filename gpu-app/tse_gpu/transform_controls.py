@@ -17,6 +17,7 @@ class TransformStack(QGroupBox):
     selectionChanged = Signal(int)
     generateRequested = Signal(str)
     reviewRequested = Signal(str)
+    editRequested = Signal(str)
     keepDrawingRequested = Signal(str)
     discardDrawingRequested = Signal(str)
     chainSelectionRequested = Signal(str,int)
@@ -26,6 +27,7 @@ class TransformStack(QGroupBox):
         self.nodes = (Wrap(),)
         self.max_canny_nodes=None
         self.chain_context=None;self.chain_key=None
+        self.chain_base=(0,None)
         layout = QVBoxLayout(self)
         picker = QHBoxLayout()
         self.type_picker = QComboBox()
@@ -121,12 +123,14 @@ class TransformStack(QGroupBox):
                 for attr,label,signal in (
                     ('canny_generate_button','Generate Edges…',self.generateRequested),
                     ('canny_review_button','Review pixels, chains and curves',self.reviewRequested),
+                    ('canny_edit_button','Edit pixels and chains…',self.editRequested),
                     ('canny_keep_button','Keep current drawing',self.keepDrawingRequested),
                     ('canny_discard_button','Discard drawing',self.discardDrawingRequested)):
                     button=QPushButton(label);setattr(self,attr,button)
                     button.clicked.connect(lambda checked=False,signal=signal:self.canny_action(signal))
                     if attr=='canny_generate_button':form.insertRow(2,button)
                     elif attr=='canny_review_button':form.insertRow(3,button)
+                    elif attr=='canny_edit_button':form.insertRow(4,button)
                     else:form.addRow(button)
                 self.chain_panel=QGroupBox('Selected chain style');chain_form=QFormLayout(self.chain_panel)
                 self.chain_id=QSpinBox();self.chain_id.setRange(0,0)
@@ -186,9 +190,10 @@ class TransformStack(QGroupBox):
         node=self.selected_canny()
         style=next((s for s in node.chain_styles if s.key==self.chain_key),None) if node else None
         for control in (self.chain_class,self.chain_use_color,self.chain_color):control.blockSignals(True)
-        self.chain_class.setCurrentIndex(style.thickness if style else 0)
-        self.chain_use_color.setChecked(bool(style and style.color is not None))
-        self.chain_color.setValue(style.color if style and style.color is not None else (0.,0.,0.,1.))
+        kind,color=(style.thickness,style.color) if style else self.chain_base if node and node.use_authored_styles else (0,None)
+        self.chain_class.setCurrentIndex(kind)
+        self.chain_use_color.setChecked(color is not None)
+        self.chain_color.setValue(color if color is not None else (0.,0.,0.,1.))
         self.chain_color.setEnabled(self.chain_key is not None and self.chain_use_color.isChecked())
         self.chain_class.setEnabled(self.chain_key is not None);self.chain_use_color.setEnabled(self.chain_key is not None)
         self.chain_note.setText('Overrides follow this chain’s stable identity.' if self.chain_key else 'This chain slot has no retained geometry.')
@@ -199,7 +204,7 @@ class TransformStack(QGroupBox):
         if not node or self.chain_key is None:return
         style=ChainStyle(self.chain_key,self.chain_class.currentIndex(),self.chain_color.value() if self.chain_use_color.isChecked() else None)
         values=tuple(s for s in node.chain_styles if s.key!=style.key)
-        if style.thickness or style.color is not None:values+=(style,)
+        if style.thickness or style.color is not None or self.chain_base!=(0,None):values+=(style,)
         self.edit_selected({'chain_styles':values})
 
     def update_canny(self,drawing_id,**changes):
@@ -361,5 +366,5 @@ class TransformStack(QGroupBox):
         row = self.list.currentRow()
         if 0 <= row < len(self.nodes):
             node = self.nodes[row]
-            self.replace_selected(CannyEdge(enabled=node.enabled,drawing_id=node.drawing_id,generation=node.generation)
+            self.replace_selected(CannyEdge(enabled=node.enabled,drawing_id=node.drawing_id,generation=node.generation,use_authored_styles=False)
                                   if isinstance(node,CannyEdge) else type(node)(enabled=node.enabled))

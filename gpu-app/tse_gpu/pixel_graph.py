@@ -78,7 +78,7 @@ class GraphResult(NeighborhoodResult):
 
 
 class GraphJob:
-    def __init__(self,owner,node_id,generation,prefix,settings,raster_job,reuse=None):
+    def __init__(self,owner,node_id,generation,prefix,settings,raster_job,reuse=None,authored=False):
         self.owner,self.node_id,self.generation=owner,node_id,generation
         self.prefix,self.settings,self.raster_job=prefix,settings,raster_job
         self.graph_key=('pixel-graph-v1',raster_job.key,settings.legacy_build,settings.max_graph_batches)
@@ -93,6 +93,7 @@ class GraphJob:
         self.fit_batches=0
         self.bindings,self.samplers,self.images,self.uniform_values={},{},{},{}
         self.reuse=reuse.clone() if reuse else None
+        self.authored=authored
         self.iterator=self._run()
 
     @property
@@ -121,6 +122,7 @@ class GraphJob:
         if self.fence:self.owner.gl.delete_fence(self.fence);self.fence=None
         for value in self.scratch.values():value.release()
         self.scratch.clear()
+        if getattr(self,'authored_constraints',None):self.authored_constraints.release();self.authored_constraints=None
         if self.reuse:self.reuse.release();self.reuse=None
         if not published:
             for value in self.planes.values():value.release()
@@ -164,6 +166,7 @@ class GraphJob:
         self.fence=self.owner.gl.fence()
         while not self.owner.gl.ready(self.fence):yield False
         self.owner.gl.delete_fence(self.fence);self.fence=None
+        if not count:return ()
         data=buffer.read(size=4*count,offset=offset)
         self.owner.counters.status_reads+=1;self.owner.counters.status_read_bytes+=len(data)
         return struct.unpack(f'{count}I',data)
@@ -298,33 +301,41 @@ class GraphJob:
         self.planes={k:v.retain() for k,v in raster.planes.items()}
         self.buffers={k:v.retain() for k,v in raster.buffers.items()}
         n=math.prod(self.settings.size)
-        for name in ('constructed','thin','nodes','bridges','bristles','cleaned','graph','pixel_rank','components','chain_ids'):self._plane(name)
+        names=('cleaned','graph','pixel_rank','components','chain_ids') if self.authored else (
+            'constructed','thin','nodes','bridges','bristles','cleaned','graph','pixel_rank','components','chain_ids')
+        for name in names:self._plane(name)
         for name,size in (('flags',4*n),('marks',4*n),('parents',8*n),('state',64),('scan_values',8*n),('scan_prefix',8*n),('work',16)):
             self._buffer(name,size)
         self.stage_name='Compacting detector pixels';self.stage_fraction=.03
         yield from self._map(0)
         active,_=yield from self._scan(n);self.statistics['input_pixels']=active
-        self.scratch['empty_work']=self.scratch.pop('work')
-        self._buffer('work',4*active);self._buffer('stack',8*active)
-        p=self.owner.programs['map']
-        self._bind(b0='flags',b1='scan_prefix',b2='state',b3='marks',b4='work')
-        yield from self._linear(p,n,mode=1,size=self.settings.size)
-        if self.settings.legacy_build:
-            self.stage_name='Constructing legacy pixel map'
-            yield from self._walker(5)
-        yield from self._map(2,'constructed');yield from self._map(9)
-        self.stage_name='Thinning';self.stage_fraction=.1
-        yield from self._walker(1);yield from self._map(2,'thin')
-        self.stage_name='Classifying nodes';self.stage_fraction=.2
-        yield from self._map(3,reference='thin');yield from self._map(2,'nodes')
-        self.stage_name='Removing bridges';self.stage_fraction=.3
-        yield from self._map(4,reference='nodes');yield from self._walker(2)
-        yield from self._map(2,'bridges');yield from self._map(5,reference='bridges');yield from self._map(2,'bridges')
-        self.stage_name='Removing bristles';self.stage_fraction=.4
-        yield from self._bristle_order()
-        yield from self._walker(3);yield from self._walker(4);yield from self._map(2,'bristles')
-        self.stage_name='Removing lone nodes';self.stage_fraction=.45
-        yield from self._map(6,reference='bristles');yield from self._map(2,'cleaned')
+        if self.authored:
+            # Pixel tools already execute ordered local setEdge/thin mutations.
+            # Retrace their materialized map without running generation cleanup
+            # again or deleting explicitly authored isolated pixels.
+            yield from self._map(3,reference='edges');yield from self._map(2,'cleaned')
+        else:
+            self.scratch['empty_work']=self.scratch.pop('work')
+            self._buffer('work',4*active);self._buffer('stack',8*active)
+            p=self.owner.programs['map']
+            self._bind(b0='flags',b1='scan_prefix',b2='state',b3='marks',b4='work')
+            yield from self._linear(p,n,mode=1,size=self.settings.size)
+            if self.settings.legacy_build:
+                self.stage_name='Constructing legacy pixel map'
+                yield from self._walker(5)
+            yield from self._map(2,'constructed');yield from self._map(9)
+            self.stage_name='Thinning';self.stage_fraction=.1
+            yield from self._walker(1);yield from self._map(2,'thin')
+            self.stage_name='Classifying nodes';self.stage_fraction=.2
+            yield from self._map(3,reference='thin');yield from self._map(2,'nodes')
+            self.stage_name='Removing bridges';self.stage_fraction=.3
+            yield from self._map(4,reference='nodes');yield from self._walker(2)
+            yield from self._map(2,'bridges');yield from self._map(5,reference='bridges');yield from self._map(2,'bridges')
+            self.stage_name='Removing bristles';self.stage_fraction=.4
+            yield from self._bristle_order()
+            yield from self._walker(3);yield from self._walker(4);yield from self._map(2,'bristles')
+            self.stage_name='Removing lone nodes';self.stage_fraction=.45
+            yield from self._map(6,reference='bristles');yield from self._map(2,'cleaned')
         yield from self._map(7,reference='cleaned')
         self.stage_name='Labelling components and loops';self.stage_fraction=.5
         yield from self._components();yield from self._map(2,'graph')

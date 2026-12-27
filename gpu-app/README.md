@@ -7,7 +7,7 @@ CannyEdge planning and behavior capture are in the
 [milestone 0 review package](docs/canny/README.md). It includes original Java
 baselines and a test-only exporter. **Canny Edge** is available in the transform
 picker with generated pixels, fitted-geometry review, and analytic styled curve
-output. Pixel/chain/vertex editing and persistence remain later milestones.
+output and a node-local pixel/chain/vertex editor. Persistence remains milestone 7.
 Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
@@ -23,6 +23,10 @@ Step 5 evaluates styled lines and quadratic Béziers inside inverse sampling usi
 a GPU spatial hierarchy. Its **Lines / Lengths / Ends / Shadow / Pixels / Chain**
 controls affect normal preview and PNG export. See the
 [styled sampling, compatibility and performance report](docs/canny/step-5.md).
+Step 6 adds **Edit pixels and chains…**, zoom/pan, GPU brushes/picks, vertex
+constraints, exact local/outer Undo/Redo and bounded sparse history. See the
+[editor and memory report](docs/canny/step-6.md) for connected-component costs
+and measured limits.
 
 ## Run on Windows
 
@@ -104,6 +108,15 @@ refits geometry or rebuilds its index. Stroke queries use actual radius and a
 deterministic first-chain/first-segment overlap rule; the step 5 report documents
 the corrected legacy candidate-search and alpha defects.
 
+After applying a drawing, choose **Edit pixels and chains…**. Wheel zooms;
+middle-drag or Space+drag pans. The tools include pixels, lines, chain styles,
+delete/keep and vertices, with visible review/progress/memory. Escape cancels a
+gesture. Apply makes one outer drawing change (Canny menu / Ctrl+Z and Ctrl+Y);
+Cancel retains the opening drawing. Sparse history avoids per-toggle map copies.
+Affected geometry uses a bounded 16 MiB arena; large components can shorten
+retained undo history. With automatic curve updates off, click Update curves
+before chain editing or Apply.
+
 Each Canny node owns its drawing and generation settings. **Cancel draft** stops
 generation; **Cancel and restore** restores the exact opening checkpoint.
 Drafts never enter normal preview/export before Apply. Upstream/source changes
@@ -115,7 +128,7 @@ applied, a Canny node passes its input through except for an explicitly set Whit
 2048² graph work exceeds the normal 256 MiB budget. Fitted geometry and its spatial
 index remain retained across style, view, downstream and output-size changes.
 Normal preview/export evaluates the actual lines/quadratics per final subsample,
-with optional generated pixels. Pixel/chain/vertex editing remains later work.
+with optional generated pixels and pixel/chain/vertex editing.
 
 ## Before / After and image controls
 
@@ -248,6 +261,7 @@ From this directory:
 .\.venv\Scripts\python.exe -m tests.smoke_canny
 .\.venv\Scripts\python.exe -m tests.smoke_generate_edges
 .\.venv\Scripts\python.exe -m tests.smoke_styled_canny
+.\.venv\Scripts\python.exe -m tests.smoke_editor
 ```
 
 The existing transform tests cover control-space geometry/drag constraints and execute
@@ -279,7 +293,7 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 102 tests, including eight captured Canny contract tests,
+The full suite now has 114 tests, including ten GPU editor tests, two persistent-directory tests and eight captured Canny contract tests,
 nine real-GL neighborhood tests, eleven raster Canny tests, six graph tests and
 six Canny transform integration tests, eight fitting tests and nine styled-sampling tests.
 `smoke_neighborhood` checks the Qt 4.3 context,
@@ -308,6 +322,8 @@ coverage, GPU style-version pins and budget failure. They check the original
 quadratic PNGs and explain every coverage difference through the demonstrated
 legacy /1000 lookup defect. `smoke_styled_canny` exercises the actual style tabs,
 per-chain controls, exports, unchanged geometry/index/programs and guide exclusion.
+`smoke_editor` exercises pixel/chain gestures, vertices, local/outer history,
+zoom/pan/resize, Apply/Cancel and isolation from accepted exports.
 
 ## Current scope
 
@@ -325,8 +341,8 @@ includes accepted/pending/retired/pinned resources; 2048² graph generation exce
 GPU fits and a width-independent spatial hierarchy support styled line/quadratic
 sampling at every final output subsample. Global/per-chain color/classes, legacy
 taper, thick-chain shadows, White Fade and pixel/background layers are implemented.
-Pixel/segment/vector editing, Woodcut and project
-persistence are later work. The preview prefers a 4.3 context where available;
+Pixel/chain/vertex editing is implemented; free Bézier-handle dragging, Woodcut
+and project persistence are later work. The preview prefers a 4.3 context where available;
 existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.
 

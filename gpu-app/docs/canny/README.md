@@ -3,7 +3,7 @@
 This package records the completed milestone 0 behavior capture; the Java
 application sources remain unchanged. Subsequent implementation results are in
 [step 1](step-1.md), [step 2](step-2.md), [step 3](step-3.md),
-[step 4](step-4.md), and [step 5](step-5.md). The decisions below identify the
+[step 4](step-4.md), [step 5](step-5.md), and [step 6 editor/history](step-6.md). The decisions below identify the
 compatibility questions for each implementation milestone.
 
 Start with the [control/editor contract](contract.md), the [captured defaults](controls.md),

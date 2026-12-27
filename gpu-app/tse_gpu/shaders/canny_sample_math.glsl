@@ -1,5 +1,6 @@
 struct CannySegment {uvec4 ids;vec4 ends;vec4 control;vec4 bounds;vec4 metrics;uvec4 flags;};
 struct CannyOverride {uvec4 key;vec4 color;};
+struct CannyHit {vec4 color;uvec2 priority;};
 double cannyPolynomial(dvec4 c,double t) {return ((c.x*t+c.y)*t+c.z)*t+c.w;}
 dvec2 cannyBezier(dvec2 a,dvec2 b,dvec2 c,double t) {return mix(mix(a,b,t),mix(b,c,t),t);}
 vec2 cannyClosest(vec2 point,CannySegment s) {

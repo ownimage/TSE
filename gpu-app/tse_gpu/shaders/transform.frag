@@ -6,6 +6,7 @@ uniform vec2 output_size;
 uniform vec2 viewport_origin;
 uniform int samples_per_axis;
 uniform bool show_checker;
+uniform vec4 sample_region;
 out vec4 color;
 
 // TRANSFORM_HELPERS
@@ -38,6 +39,7 @@ void main() {
             vec2 sub = (vec2(x,y) + 0.5) / float(samples_per_axis);
             vec2 uv = (pixel + sub) / output_size;
             uv.y = 1.0 - uv.y;
+            uv=mix(sample_region.xy,sample_region.zw,uv);
             sum += evaluate_stack(uv);
         }
     }

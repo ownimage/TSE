@@ -477,3 +477,40 @@ and clears styles; Discard also clears chain overrides. Pixel/chain/vertex editi
 picking/history and persistence remain steps 6–7. See `gpu-app/docs/canny/step-5.md`
 and its real RTX 4090 benchmark. Smaller Intel UHD 620/Linux remain untested.
 Run 102 tests and all six Qt smoke suites, including `tests.smoke_styled_canny`.
+
+Step 6 adds the node-local **Edit pixels and chains…** mode on the existing
+preview/context. `editor*.py`, `drawing_editor.py` and the editor compute/guide
+shaders implement GPU On/Off/Toggle/capsule/line tools, explicit junction picks,
+delete/keep, chain color/class/reset/remap, authored vertex constraints, zoom/pan,
+GPU guides and local/outer history. The accepted drawing remains separate from
+the private workspace; Apply publishes one outer change and Cancel retains the
+opening asset. Authored refits use the authored map, never detector regeneration.
+
+Preserve the exact checkpoint guarantee and sparse memory behavior. Pixel undo
+uses 32 bytes per changed map/constraint pixel and 16 per changed derived-cache
+cell. Normal automatic gestures store no full-map or dirty-bitmap snapshots.
+Manual dirty batches retain small bitmaps only when needed. The Python component
+directory is a persistent tree with explicit reference release: copy search
+paths, not the entire component dictionary. Unrelated GPU components share
+immutable records. Refit only affected components; keep detector buffers intact.
+
+This is not a literal port of the Java locked mutable master. Changed connected
+components retain replacement geometry banks, plus a new top-level component
+index, in a fixed 16 MiB shared arena. Do not claim all derived data is delta
+compressed or that single-pixel edits have constant cost. Local delta/bitmap
+history has a 32 MiB / 64-entry cap; oldest entries retire when the arena needs
+space, with visible UI reporting. Pinned accepted/outer records cannot be
+overwritten. Fail safely if a component cannot fit. Apply makes one final 20N-byte
+map/cache/constraint snapshot, not one snapshot per gesture. Outer drawing history
+retains up to sixteen changes by reference. All payload shares the 256 MiB budget.
+Drain frozen upstream bindings before releasing the editor arena/fences.
+
+Twenty endpoint toggles on a 1024² two-line map retained 1,280 bytes of sparse
+deltas and 995,056 bytes of arena records, with zero per-gesture map snapshots.
+See `gpu-app/docs/canny/step-6.md` and its benchmark for limits and throughput;
+Qt latency targets have not been established. Dense single components can exceed
+the editor arena; 2048²/4096² graph generation already exceeds the shared budget.
+Run 114 tests and all seven real-Qt smoke suites, including `tests.smoke_editor`.
+Windows RTX 4090 passed; Intel UHD 620 and Linux remain untested. System clipboard
+access is unavailable in the test environment; explicit diagnostic text/save
+fallback is verified. Drawing/project persistence remains milestone 7.

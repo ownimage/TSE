@@ -50,7 +50,7 @@ def fit_graph(job):
     for name,size in (('fit_tasks',80*chains),('fit_work_segments',96*pixels),('fit_state',16)):
         job._buffer(name,size)
     if reuse_lines:
-        for name in ('line_vertices','line_counts','line_segments','line_paths','line_pixels'):
+        for name in ('line_vertices','line_counts','line_segments','line_paths','line_pixels','line_owners'):
             if name not in job.reuse.buffers:continue
             job.buffers[name]=job.reuse.buffers[name].retain()
     else:
@@ -67,6 +67,9 @@ def fit_graph(job):
         job._bind(b0=path_name,b1=point_name,b2='fit_tasks',b3='line_vertices',b4='fit_work_segments',b5='line_counts',b6='fit_state')
     bind_fit()
     job._set(p,size=job.settings.size,tolerance=job.settings.line_tolerance,preference=job.settings.curve_preference,count=chains)
+    constraints=getattr(job,'authored_constraints',None)
+    job._set(p,constraints_enabled=constraints is not None,authored_constraints=2)
+    if constraints:job._sample(2,constraints.texture)
     def dispatch(mode):
         job._set(p,mode=mode)
         for base in range(0,chains,32):
@@ -86,6 +89,7 @@ def fit_graph(job):
             job.stage_name=f'Fitting · {stage} · {remaining:,} chains searching (batch {rounds:,})'
         if stage!='quadratics':
             path_name,point_name,pixels,merges=yield from merge_lines(job,chains,pixels)
+            job.buffers['line_owners']=job.scratch.pop('fit_merge_owners')
             job.statistics['fit_merges']=merges
             if merges:
                 bind_fit();job._set(p,lines_only=True)

@@ -1,4 +1,5 @@
 from pathlib import Path
+from dataclasses import replace
 import sys
 
 import moderngl
@@ -48,6 +49,7 @@ class Preview(QOpenGLWidget):
         self.transforms = ()
         self.display_transforms = None
         self.canny_diagnostic = None
+        self.editor_scene=None
         self.overlay = OverlayCanvas(self)
         self.setMinimumSize(320, 240)
 
@@ -85,6 +87,14 @@ class Preview(QOpenGLWidget):
         finally:
             self.doneCurrent()
         self.update()
+
+    def in_context(self,action):
+        current=QOpenGLContext.currentContext()==self.context()
+        if not current:self.makeCurrent()
+        try:return action()
+        finally:
+            if not current:self.doneCurrent()
+            self.update()
 
     def request_neighborhood(self, node_id, prefix, settings):
         """Internal stage API; no unfinished Canny transform is shown in the UI."""
@@ -138,9 +148,15 @@ class Preview(QOpenGLWidget):
         graphs=self.renderer._pixel_graphs
         if graphs and graphs.busy:
             try:
-                if used<2:graphs.advance(target,max_batches=2-used)
+                if used<2:used+=graphs.advance(target,max_batches=2-used)
             except Exception as exc:self.neighborhood_failed.emit(str(exc))
             if graphs.busy:self.update()
+        editors=self.renderer._editors
+        if editors and editors.busy:
+            try:
+                if used<2:used+=editors.advance(target,max_batches=2-used)
+            except Exception as exc:self.neighborhood_failed.emit(str(exc))
+            if editors.busy:self.update()
         if self.renderer.texture:
             # Use Qt's actual attachment size. Python's round() differs from
             # Qt's rounding at fractional device scales (e.g. 699×1.5 pixels).
@@ -151,7 +167,10 @@ class Preview(QOpenGLWidget):
             left,bottom = (width-side)//2,(height-side)//2
             stack = self.transforms if self.display_transforms is None else self.display_transforms
             diagnostic=self.canny_diagnostic
-            if diagnostic and diagnostic[0].valid:
+            scene=self.editor_scene
+            if scene and scene.session and scene.session.ready:
+                self.renderer.editors.draw(scene.session,target,(side,side),scene.region,(left,bottom,side,side),scene.options())
+            elif diagnostic and diagnostic[0].valid:
                 result,stage,region=diagnostic
                 self.renderer.draw_canny_stage(target,(side,side),result,stage,region,
                                                viewport=(left,bottom,side,side))
@@ -188,6 +207,7 @@ class Window(QMainWindow):
         self.source_size = None
         self.last_saved_size = None
         self.canny_dialogs={}
+        self.drawing_editor=None;self.drawing_history=[];self.drawing_position=0
 
         panel = QWidget()
         panel.setFixedWidth(310)
@@ -211,6 +231,7 @@ class Window(QMainWindow):
         stack.addWidget(self.transform_stack)
         self.transform_stack.generateRequested.connect(self.generate_edges)
         self.transform_stack.reviewRequested.connect(self.review_canny)
+        self.transform_stack.editRequested.connect(self.edit_drawing)
         self.transform_stack.keepDrawingRequested.connect(self.keep_canny)
         self.transform_stack.discardDrawingRequested.connect(self.discard_canny)
         self.transform_stack.chainSelectionRequested.connect(self.inspect_canny_chain)
@@ -315,7 +336,75 @@ class Window(QMainWindow):
         self.generate_edges_action.triggered.connect(self.generate_edges)
         self.canny_menu=self.menuBar().addMenu('Canny')
         self.canny_menu.addAction(self.generate_edges_action)
+        self.undo_drawing_action=QAction('Undo drawing change',self);self.undo_drawing_action.setShortcut('Ctrl+Z')
+        self.redo_drawing_action=QAction('Redo drawing change',self);self.redo_drawing_action.setShortcut('Ctrl+Y')
+        self.undo_drawing_action.triggered.connect(lambda:self.restore_drawing(False))
+        self.redo_drawing_action.triggered.connect(lambda:self.restore_drawing(True))
+        self.canny_menu.addAction(self.undo_drawing_action);self.canny_menu.addAction(self.redo_drawing_action)
         self.update_canny_controls()
+
+    def edit_drawing(self,drawing_id):
+        if self.drawing_editor:self.drawing_editor.raise_();return
+        from .drawing_editor import DrawingEditor
+        try:
+            dialog=self.canny_dialogs.get(drawing_id)
+            if dialog and dialog.session:dialog.reject()
+            self.drawing_editor=DrawingEditor(self,drawing_id)
+            self.transform_stack.setEnabled(False);self.preview_tabs.setEnabled(False)
+            self.comparison_scope.setEnabled(False);self.show_guides.setEnabled(False)
+            self.preview.overlay.set_scene(None,'after',False,True)
+            self.comparison_label.setText('Edit Canny drawing · pixel and chain tools')
+            self.update_canny_controls()
+        except Exception as exc:QMessageBox.critical(self,'Could not edit drawing',str(exc))
+
+    def drawing_snapshot(self,drawing_id):
+        renderer=self.preview.renderer;node=self.canny_node(drawing_id)
+        asset=renderer._canny_drawings.get(drawing_id)
+        return node,asset[0].clone() if asset else None,asset[1] if asset else None
+
+    @staticmethod
+    def release_drawing_snapshot(snapshot):
+        if snapshot[1]:snapshot[1].release()
+
+    def commit_drawing(self,drawing_id,result,**changes):
+        def commit():
+            before=self.drawing_snapshot(drawing_id);renderer=self.preview.renderer
+            try:
+                if result:renderer.commit_canny(self.canny_node(drawing_id),result)
+                else:renderer.remove_canny(drawing_id)
+                if result and before[1] and result.input_key==before[1].input_key:
+                    renderer._canny_drawings[drawing_id]=(renderer._canny_drawings[drawing_id][0],before[2])
+                if changes:self.transform_stack.update_canny(drawing_id,**changes)
+                after=self.drawing_snapshot(drawing_id)
+            except Exception:self.release_drawing_snapshot(before);raise
+            for _,a,b in self.drawing_history[self.drawing_position:]:
+                self.release_drawing_snapshot(a);self.release_drawing_snapshot(b)
+            self.drawing_history=self.drawing_history[:self.drawing_position]+[(drawing_id,before,after)]
+            self.drawing_position+=1
+            while len(self.drawing_history)>16:
+                _,a,b=self.drawing_history.pop(0);self.release_drawing_snapshot(a);self.release_drawing_snapshot(b);self.drawing_position-=1
+        self.preview.in_context(commit);self.update_comparison()
+
+    def restore_drawing(self,redo):
+        if self.drawing_editor:return
+        index=self.drawing_position if redo else self.drawing_position-1
+        if not 0<=index<len(self.drawing_history):return
+        uid,before,after=self.drawing_history[index]
+        if not any(isinstance(n,CannyEdge) and n.drawing_id==uid for n in self.transform_stack.nodes):return
+        def restore():
+            node,asset,ack=after if redo else before;renderer=self.preview.renderer
+            dialog=self.canny_dialogs.get(uid)
+            if dialog and dialog.session:dialog.reject()
+            if asset:
+                renderer.commit_canny(node,asset)
+                renderer._canny_drawings[uid]=(renderer._canny_drawings[uid][0],ack)
+            else:renderer.remove_canny(uid)
+            rows=list(self.transform_stack.nodes)
+            row=next(i for i,n in enumerate(rows) if isinstance(n,CannyEdge) and n.drawing_id==uid)
+            rows[row]=node;self.transform_stack.nodes=tuple(rows);self.transform_stack.refresh_list(row)
+            self.transform_stack.changed.emit(self.transform_stack.nodes)
+            self.drawing_position+=1 if redo else -1
+        self.preview.in_context(restore);self.update_comparison()
 
     def gpu_ready(self,*_):
         maximum=min(self.preview.renderer.ctx.info['GL_MAX_TEXTURE_IMAGE_UNITS']-1,
@@ -330,7 +419,8 @@ class Window(QMainWindow):
 
     def change_transforms(self, nodes):
         if self.preview.renderer:
-            self.preview.makeCurrent()
+            current=QOpenGLContext.currentContext()==self.preview.context()
+            if not current:self.preview.makeCurrent()
             try:
                 for node in nodes:
                     if isinstance(node,CannyEdge) and self.preview.renderer.canny_result(node):
@@ -340,9 +430,19 @@ class Window(QMainWindow):
                 self.transform_stack.refresh_list(min(self.transform_stack.list.currentRow(),len(self.preview.transforms)-1))
                 self.transform_stack.validation_message.setText(str(exc))
                 return
-            finally:self.preview.doneCurrent()
+            finally:
+                if not current:self.preview.doneCurrent()
         self.preview.transforms = nodes
         live={n.drawing_id for n in nodes if isinstance(n,CannyEdge)}
+        if self.drawing_editor and self.drawing_editor.drawing_id not in live:self.drawing_editor.reject()
+        def prune_history():
+            retained=[];position=0
+            for index,(uid,a,b) in enumerate(self.drawing_history):
+                if uid not in live:self.release_drawing_snapshot(a);self.release_drawing_snapshot(b)
+                else:
+                    retained.append((uid,a,b));position+=int(index<self.drawing_position)
+            self.drawing_history=retained;self.drawing_position=position
+        if self.preview.renderer:self.preview.in_context(prune_history)
         for uid in tuple(self.canny_dialogs):
             if uid not in live:self.canny_dialogs.pop(uid).dispose()
         for dialog in self.canny_dialogs.values():
@@ -365,6 +465,7 @@ class Window(QMainWindow):
         return self.canny_dialogs[drawing_id]
 
     def generate_edges(self,drawing_id=None):
+        if self.drawing_editor:return
         node=self.transform_stack.selected_canny()
         if isinstance(drawing_id,str):node=self.canny_node(drawing_id)
         if not self.source or node is None:return
@@ -383,13 +484,10 @@ class Window(QMainWindow):
         self.update_canny_controls();self.update_edge_view()
 
     def discard_canny(self,drawing_id):
-        dialog=self.canny_dialogs.pop(drawing_id,None)
-        if dialog:dialog.dispose()
-        else:
-            self.preview.makeCurrent()
-            try:self.preview.renderer.remove_canny(drawing_id)
-            finally:self.preview.doneCurrent()
-        if self.canny_node(drawing_id).chain_styles:self.transform_stack.update_canny(drawing_id,chain_styles=())
+        dialog=self.canny_dialogs.get(drawing_id)
+        if dialog and dialog.session:dialog.reject()
+        self.commit_drawing(drawing_id,None,chain_styles=())
+        if dialog:self.canny_dialogs.pop(drawing_id).dispose()
         for other in self.canny_dialogs.values():other.upstream_changed()
         self.update_canny_controls();self.update_edge_view();self.preview.update()
 
@@ -399,13 +497,20 @@ class Window(QMainWindow):
         key=None
         if result and 0<=chain_id<result.statistics['chains']:
             import struct
-            self.preview.makeCurrent()
+            current=QOpenGLContext.currentContext()==self.preview.context()
+            if not current:self.preview.makeCurrent()
             try:
                 renderer.ctx.memory_barrier(moderngl.BUFFER_UPDATE_BARRIER_BIT)
-                offset=64+32*result.statistics['geometry_nodes']+32*chain_id
-                data=struct.unpack('8I',result.buffer('geometry_data').read(size=32,offset=offset))
-                if data[0]:key=(data[2],data[3],data[4])
-            finally:self.preview.doneCurrent()
+                if hasattr(result,'editor_version'):
+                    key,kind,color=result.chain_info(chain_id)
+                    self.transform_stack.chain_base=(kind,color) if node.use_authored_styles else (0,None)
+                else:
+                    self.transform_stack.chain_base=(0,None)
+                    offset=64+32*result.statistics['geometry_nodes']+32*chain_id
+                    data=struct.unpack('8I',result.buffer('geometry_data').read(size=32,offset=offset))
+                    if data[0]:key=(data[2],data[3],data[4])
+            finally:
+                if not current:self.preview.doneCurrent()
         self.transform_stack.set_chain_key(drawing_id,chain_id,key)
 
     def update_canny_controls(self):
@@ -413,12 +518,16 @@ class Window(QMainWindow):
         node=self.transform_stack.selected_canny();renderer=self.preview.renderer
         available=bool(node and self.source and renderer and renderer.ctx.version_code>=430)
         self.generate_edges_action.setEnabled(available);self.canny_menu.setEnabled(node is not None)
+        if self.drawing_editor:self.generate_edges_action.setEnabled(False)
+        self.undo_drawing_action.setEnabled(not self.drawing_editor and self.drawing_position>0)
+        self.redo_drawing_action.setEnabled(not self.drawing_editor and self.drawing_position<len(self.drawing_history))
         controls=self.transform_stack;controls.canny_generate_button.setEnabled(available)
         result=renderer.canny_result(node) if node and renderer else None
         controls.chain_available(node.drawing_id if node else None,result.revision if result else None,
             result.statistics['chains'] if result else 0)
         stale=bool(result and renderer.canny_stale(node,self.canny_prefix(node.drawing_id)))
         controls.canny_review_button.setEnabled(result is not None)
+        controls.canny_edit_button.setEnabled(result is not None)
         controls.canny_discard_button.setEnabled(result is not None)
         controls.canny_keep_button.setVisible(stale)
         if result:
@@ -439,6 +548,8 @@ class Window(QMainWindow):
         self.preview.update()
 
     def update_comparison(self, cancel=False):
+        if self.drawing_editor:
+            self.update_canny_controls();self.preview.update();return
         selected_canny=self.transform_stack.selected_canny()
         self.preview_tabs.setTabEnabled(2,selected_canny is not None)
         if self.preview_tabs.currentIndex()==2 and selected_canny is None:
@@ -514,6 +625,7 @@ class Window(QMainWindow):
 
     def load_path(self, path):
         try:
+            if self.drawing_editor:self.drawing_editor.reject()
             with Image.open(path) as original:
                 image = ImageOps.exif_transpose(original).convert('RGBA')
                 self.preview.load_image(image.size, image.tobytes())
@@ -550,6 +662,11 @@ class Window(QMainWindow):
             QApplication.restoreOverrideCursor()
 
     def closeEvent(self, event):
+        if self.drawing_editor:self.drawing_editor.reject()
+        def release_history():
+            for _,a,b in self.drawing_history:self.release_drawing_snapshot(a);self.release_drawing_snapshot(b)
+            self.drawing_history.clear()
+        if self.preview.renderer:self.preview.in_context(release_history)
         for dialog in self.canny_dialogs.values():dialog.shutdown()
         self.preview.cleanup()
         super().closeEvent(event)

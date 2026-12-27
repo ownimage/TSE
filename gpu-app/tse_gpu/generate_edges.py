@@ -67,7 +67,7 @@ class GenerateEdgesDialog(QDialog):
         self.poll=QTimer(self);self.poll.setInterval(30);self.poll.timeout.connect(self.refresh);self.poll.start()
         for c in (self.width_input,self.height_input,self.radius,self.kernel,self.low,self.high):c.valueChanged.connect(self.schedule)
         self.normalize.toggled.connect(self.schedule);self.stage.currentIndexChanged.connect(self.changed)
-        self.tolerance.valueChanged.connect(self.schedule);self.preference.valueChanged.connect(self.schedule)
+        self.tolerance.valueChanged.connect(self.schedule_fit);self.preference.valueChanged.connect(self.schedule_fit)
         self.refit_button.clicked.connect(self.refit)
         self.generate_button.clicked.connect(self.generate);self.cancel.clicked.connect(self.cancel_job)
         self.keep.clicked.connect(self.accept);self.revert.clicked.connect(self.reject)
@@ -116,6 +116,12 @@ class GenerateEdgesDialog(QDialog):
         if self.session and self.window.source:
             self.keep.setEnabled(False);self.coalesce.start(0)
 
+    def schedule_fit(self,*_):
+        if hasattr(self.accepted,'editor_version') and self.job is None:
+            self.keep.setEnabled(False)
+            self.status.setText('Refit current chains opens the authored drawing editor. Generate replaces its pixels from the image input.')
+        else:self.schedule()
+
     def upstream_changed(self):
         current=self.preview.renderer.canny_input(self.prefix())
         changed=current!=self.last_input;self.last_input=current
@@ -141,6 +147,15 @@ class GenerateEdgesDialog(QDialog):
         if not self.accepted or self.stale:return
         if self.settings().raster_settings()!=self.accepted_settings.raster_settings():
             self.status.setText('Generate the changed detector settings before refitting.');return
+        if hasattr(self.accepted,'editor_version') and self.job is None:
+            settings=self.settings();self.reject();self.window.edit_drawing(self.node_id)
+            editor=self.window.drawing_editor
+            if editor is None:return
+            def apply_settings():
+                if self.window.drawing_editor is not editor:return
+                if not editor.session.ready or editor.session.busy:QTimer.singleShot(30,apply_settings);return
+                editor.gl(lambda:editor.session.fit_settings(line_tolerance=settings.line_tolerance,curve_preference=settings.curve_preference))
+            QTimer.singleShot(0,apply_settings);return
         self.generate()
 
     def refresh(self):
@@ -201,12 +216,12 @@ class GenerateEdgesDialog(QDialog):
         settings=self.accepted_settings
         self.preview.makeCurrent()
         try:
-            if not existing:self.preview.renderer.commit_canny(self.node(),self.accepted)
+            if not existing:self.window.commit_drawing(self.node_id,self.accepted,generation=settings,use_authored_styles=True)
             self._release_opening()
         except Exception as exc:
             self.status.setText(str(exc));return
         finally:self.preview.doneCurrent()
-        self.window.transform_stack.update_canny(self.node_id,generation=settings)
+        if existing:self.window.transform_stack.update_canny(self.node_id,generation=settings)
         self.accepted=self.preview.renderer.canny_result(self.node())
         self.job=None;self.load_settings(settings)
         self.window.preview_tabs.setCurrentIndex(1)

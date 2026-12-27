@@ -1,0 +1,222 @@
+{
+  "device": "NVIDIA GeForce RTX 4090/PCIe/SSE2",
+  "gl_version": "4.3.0 NVIDIA 621.47",
+  "memory_budget_bytes": 268435456,
+  "results": [
+    {
+      "size": [
+        512,
+        512
+      ],
+      "active_pixels": 992,
+      "chains": 2,
+      "segments": 2,
+      "open_and_generation_ms": 1409.0007999998306,
+      "gestures": 20,
+      "gesture_ms_min": 63.32410000004529,
+      "gesture_ms_mean": 76.61980999996558,
+      "gesture_ms_max": 90.65749999990658,
+      "delta_sizes": [
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        }
+      ],
+      "history_delta_bytes": 1280,
+      "full_map_bytes": 1048576,
+      "per_gesture_map_snapshots": 0,
+      "geometry_arena_capacity_bytes": 16777216,
+      "geometry_arena_initial_bytes": 45040,
+      "geometry_arena_retained_bytes": 499440,
+      "resident_payload_bytes": 54647920,
+      "peak_payload_bytes": 69427296,
+      "undo_ms": 2.7337000001352862,
+      "redo_ms": 2.4803999999676307
+    },
+    {
+      "size": [
+        1024,
+        1024
+      ],
+      "active_pixels": 2016,
+      "chains": 2,
+      "segments": 2,
+      "open_and_generation_ms": 157.4548999997205,
+      "gestures": 20,
+      "gesture_ms_min": 114.34430000008433,
+      "gesture_ms_mean": 122.61970000001838,
+      "gesture_ms_max": 133.82650000039575,
+      "delta_sizes": [
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        },
+        {
+          "pixel_delta_bytes": 32,
+          "cache_delta_bytes": 32
+        }
+      ],
+      "history_delta_bytes": 1280,
+      "full_map_bytes": 4194304,
+      "per_gesture_map_snapshots": 0,
+      "geometry_arena_capacity_bytes": 16777216,
+      "geometry_arena_initial_bytes": 90096,
+      "geometry_arena_retained_bytes": 995056,
+      "resident_payload_bytes": 168176944,
+      "peak_payload_bytes": 227162784,
+      "undo_ms": 2.512600000045495,
+      "redo_ms": 2.3946999999679974
+    }
+  ],
+  "larger_grids": "2048\u00b2 and 4096\u00b2 graph generation exceed the existing 256 MiB shared payload budget; no editor fallback is supplied.",
+  "timing_note": "Warm throughput with 32 dispatches per feed, including fences/status reads and component fitting. Qt schedules two total batches per paint; these are not Qt interaction-latency measurements. Synthetic authored masks are uploaded only by this test harness.",
+  "limitation": "Affected connected components retain replacement geometry in the bounded arena. This is not byte-delta compression of all derived geometry. Unchanged components remain shared. Map/cache undo records are sparse."
+}

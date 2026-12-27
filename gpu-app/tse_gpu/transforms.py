@@ -238,6 +238,7 @@ class CannyEdge(Parameters):
     shadow_opacity: float = 1.
     white_fade: float = 0.
     chain_styles: tuple = ()
+    use_authored_styles: bool = True
 
     def __post_init__(self):
         super().__post_init__()
@@ -247,6 +248,7 @@ class CannyEdge(Parameters):
         if not isinstance(self.generation,GraphSettings):
             raise ValueError('Canny requires immutable generation settings.')
         styles=tuple(self.chain_styles)
+        if type(self.use_authored_styles) is not bool:raise ValueError('Authored style visibility must be a boolean.')
         if any(not isinstance(s,ChainStyle) for s in styles) or len({s.key for s in styles})!=len(styles):
             raise ValueError('Chain styles must have unique stable keys.')
         object.__setattr__(self,'chain_styles',tuple(sorted(styles,key=lambda s:s.key)))

@@ -37,6 +37,7 @@ class Renderer:
         self._fit_review = None
         self._canny_styles = None
         self._empty_geometry = None
+        self._editors = None
         self._prepare_stack(())
 
     def _compute_support(self):
@@ -62,6 +63,13 @@ class Renderer:
             from .pixel_graph import PixelGraphs
             self._pixel_graphs=PixelGraphs(self)
         return self._pixel_graphs
+
+    @property
+    def editors(self):
+        if self._editors is None:
+            from .editor import Editors
+            self._editors=Editors(self)
+        return self._editors
 
     def canny_result(self,node):
         asset=self._canny_drawings.get(node.drawing_id)
@@ -210,7 +218,7 @@ class Renderer:
             self._uniforms[name] = value
             self.uniform_writes += 1
 
-    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None, *, sample_origin=None,canny_bindings=None):
+    def draw(self, target, size, transforms=(), samples=1, checker=False, viewport=None, *, sample_origin=None,canny_bindings=None,sample_region=(0.,0.,1.,1.)):
         if self.texture is None:
             raise RuntimeError('Open an image first.')
         if samples not in range(1, 9):
@@ -229,6 +237,7 @@ class Renderer:
                 result=self.canny_result(node) if canny_bindings is None else canny_bindings.get(node.drawing_id)
                 ready=result is not None and result.valid
                 self._set(f'node_{index}_ready',ready)
+                self._set(f'node_{index}_editor_root',result.editor_root if ready and hasattr(result,'editor_root') else 0)
                 if ready:result.texture('cleaned').use(unit)
                 else:
                     if self._empty_canny is None:self._empty_canny=self.ctx.texture((1,1),1,b'\0\0\0\0',dtype='u4')
@@ -249,6 +258,7 @@ class Renderer:
         self._set('viewport_origin', tuple(float(n) for n in (sample_origin if sample_origin is not None else self.ctx.viewport[:2])))
         self._set('samples_per_axis', samples)
         self._set('show_checker', checker)
+        self._set('sample_region',sample_region)
         self.vao.render(mode=moderngl.TRIANGLES, vertices=3)
 
     def export_rgba(self, size, transforms=(), samples=1):
@@ -283,6 +293,8 @@ class Renderer:
         """
         if len(region)!=4 or not (0<=region[0]<region[2]<=1 and 0<=region[1]<region[3]<=1):
             raise ValueError('Diagnostic region must be positive bounds in the unit square.')
+        if hasattr(result,'editor_version'):
+            return self.editors.review_asset(target,size,result,stage,region,viewport or (0,0,*size))
         if stage.startswith('fit_'):
             return self._draw_fit_review(target,size,result,stage,region,viewport)
         modes={'input':0,'luminance':1,'normalized_luminance':1,'convolution_x':1,'convolution_y':1,
@@ -352,6 +364,7 @@ class Renderer:
     def release(self):
         for result,_ in self._canny_drawings.values():result.release()
         self._canny_drawings.clear()
+        if self._editors:self._editors.release(release_arena=False)
         # Neighborhood shutdown releases pinned upstream style versions first.
         if self._empty_canny:self._empty_canny.release();self._empty_canny=None
         if self._diagnostic:
@@ -364,6 +377,9 @@ class Renderer:
         if self._neighborhood:
             self._neighborhood.release()
         if self._canny_styles:self._canny_styles.release()
+        # Pending input jobs can pin authored component ranges. Drain their
+        # owners before releasing the shared arena and its retirement fences.
+        if self._editors:self._editors.arena.release()
         if self._empty_geometry:self._empty_geometry.release();self._empty_geometry=None
         if self.texture is not None:
             self.texture.release()

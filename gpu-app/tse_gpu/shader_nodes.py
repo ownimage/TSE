@@ -134,7 +134,7 @@ CODE = {
 
 def uniforms(node):
     if isinstance(node,CannyEdge):
-        return dict(enabled=node.enabled,**{name:getattr(node,name) for name in PARAMETERS[CannyEdge]})
+        return dict(enabled=node.enabled,use_authored_styles=node.use_authored_styles,**{name:getattr(node,name) for name in PARAMETERS[CannyEdge]})
     if isinstance(node, (Crop, Border)):
         values = dict(enabled=node.enabled, bounds=(node.left, node.top, node.right, node.bottom))
         if isinstance(node, Border):
