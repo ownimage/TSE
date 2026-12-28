@@ -51,6 +51,7 @@ class Preview(QOpenGLWidget):
         self.before_transforms = ()
         self.comparison_panel = None
         self.canny_diagnostic = None
+        self.generation_scene = None
         self.editor_scene=None
         self.overlay = OverlayCanvas(self)
         self.before_overlay = OverlayCanvas(self)
@@ -131,14 +132,14 @@ class Preview(QOpenGLWidget):
             if not current:self.doneCurrent()
             self.update()
 
-    def request_neighborhood(self, node_id, prefix, settings):
-        """Internal stage API; no unfinished Canny transform is shown in the UI."""
+    def request_neighborhood(self, node_id, prefix, settings, **kwargs):
+        """Queue raster work in this preview's resource owner and GL context."""
         if self.renderer is None:
             raise RuntimeError('GPU unavailable.')
         self.makeCurrent()
         try:
             self.renderer.ctx.detect_framebuffer(self.defaultFramebufferObject()).use()
-            job = self.renderer.neighborhood.request(node_id, prefix, settings)
+            job = self.renderer.neighborhood.request(node_id, prefix, settings, **kwargs)
         finally:
             self.doneCurrent()
         self.update()
@@ -193,6 +194,9 @@ class Preview(QOpenGLWidget):
             except Exception as exc:self.neighborhood_failed.emit(str(exc))
             if editors.busy:self.update()
         if self.renderer.texture:
+            if self.generation_scene and self.generation_scene.phase == 'raster':
+                self.generation_scene.draw(target)
+                return
             # Use Qt's actual attachment size. Python's round() differs from
             # Qt's rounding at fractional device scales (e.g. 699×1.5 pixels).
             width, height = target.size
@@ -336,6 +340,7 @@ class Window(WorkspaceActions, QMainWindow):
         scroll.setWidget(panel)
         scroll.setWidgetResizable(True)
         scroll.setFixedWidth(332)
+        self.controls_panel = scroll
         root = QWidget()
         layout = QVBoxLayout(root)
         headers = QHBoxLayout()
@@ -354,6 +359,7 @@ class Window(WorkspaceActions, QMainWindow):
         # The controls are a child of the one GL widget. Its two side viewports
         # share the source texture, program cache, jobs and resource ownership.
         preview_layout = QHBoxLayout(self.preview)
+        self.preview_layout = preview_layout
         preview_layout.setContentsMargins(0, 0, 0, 0)
         preview_layout.setSpacing(0)
         preview_layout.addStretch(1)
@@ -595,7 +601,7 @@ class Window(WorkspaceActions, QMainWindow):
         except Exception as exc:QMessageBox.critical(self,'Could not generate edges',str(exc))
 
     def review_canny(self,drawing_id):
-        dialog=self.canny_dialog(drawing_id);dialog.begin()
+        dialog=self.canny_dialog(drawing_id);dialog.begin(review=True)
         self.graph_review_id=drawing_id;self.update_comparison(cancel=True)
 
     def keep_canny(self,drawing_id):
@@ -663,8 +669,31 @@ class Window(WorkspaceActions, QMainWindow):
         controls.canny_status.setText(text)
 
     def end_canny_review(self):
+        dialog = self.preview.generation_scene
+        if dialog:
+            dialog.selection_overlay.hide()
+            self.preview_layout.replaceWidget(dialog,self.controls_panel)
+            dialog.hide()
+            self.controls_panel.show()
+            self.preview.comparison_panel = self.controls_panel
+            self.preview.generation_scene = None
+            self.show_guides.setEnabled(True)
+            self.preview.update_overlay_masks()
         self.graph_review_id = None
         self.preview.canny_diagnostic = None
+        self.update_comparison(cancel=True)
+
+    def begin_canny_review(self,dialog):
+        previous = self.preview.generation_scene
+        if previous and previous is not dialog:previous.reject()
+        if self.preview.generation_scene is not dialog:
+            self.preview_layout.replaceWidget(self.controls_panel,dialog)
+            self.controls_panel.hide()
+            self.preview.generation_scene = dialog
+            self.preview.comparison_panel = dialog
+        dialog.show()
+        dialog.raise_()
+        self.graph_review_id = dialog.node_id
         self.update_comparison(cancel=True)
 
     def update_edge_view(self):
@@ -673,7 +702,10 @@ class Window(WorkspaceActions, QMainWindow):
             return
         dialog = self.canny_dialogs.get(self.graph_review_id)
         self.preview.canny_diagnostic = dialog.view() if dialog else None
-        self.comparison_label.setText('After · Canny review')
+        raw = dialog and dialog.phase == 'raster'
+        self.before_label.setText('Canny input · full image · drag the preview outline' if raw else 'Canny input')
+        self.comparison_label.setText(('Raw Canny edges · scaled pixels' if dialog.fill_preview.isChecked() else
+            'Raw Canny edges · 1:1 working pixels') if raw else 'Canny geometry review')
         self.preview.update()
 
     def update_comparison(self, cancel=False):
@@ -685,6 +717,8 @@ class Window(WorkspaceActions, QMainWindow):
         selected = 0 <= row < len(nodes)
         node = nodes[row] if selected else None
         if self.graph_review_id and (not isinstance(node, CannyEdge) or node.drawing_id != self.graph_review_id):
+            dialog = self.canny_dialogs.get(self.graph_review_id)
+            if dialog and dialog.session:dialog.reject()
             self.graph_review_id = None
         self.preview.before_transforms = nodes[:row] if selected else ()
         self.preview.display_transforms = nodes[:row+1] if selected else nodes
@@ -797,7 +831,9 @@ class Window(WorkspaceActions, QMainWindow):
             for _,a,b in self.drawing_history:self.release_drawing_snapshot(a);self.release_drawing_snapshot(b)
             self.drawing_history.clear()
         if self.preview.renderer:self.preview.in_context(release_history)
-        for dialog in self.canny_dialogs.values():dialog.shutdown()
+        for dialog in self.canny_dialogs.values():
+            if dialog.session:dialog.reject()
+            dialog.shutdown()
         self.preview.cleanup()
         super().closeEvent(event)
 

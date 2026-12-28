@@ -85,9 +85,42 @@ its controls (or Canny → Generate Edges / Ctrl+E while that node is selected).
 Generation samples only that node's upstream stack. Use **Apply** to commit the
 drawing: fitted styled curves appear in After and PNG export. Pixel color,
 background RGBA and Show pixels are live controls; a transparent background
-overlays the upstream image. Use **Review pixels, chains and curves** for raw/cleaned
+overlays the upstream image.
+
+**Generate Edges…** temporarily replaces the center controls with a two-stage
+panel. It opens on **raw Canny edges**, with Gaussian radius, kernel width, low/high
+thresholds and contrast normalization. All numeric controls have the same
+slider/spinner switch as other transforms, including integer sizes and kernel
+width. Switching editors preserves values and does not regenerate edges.
+
+The **whole input image** stays visible at its usual display size. Working
+width/height set the eventual detection grid and do not resize or crop the input
+display; **Use source dimensions** selects the source image's resolution. A simple
+outline over the input shows the preview window. Drag the outline, click elsewhere
+in the input to center it there, drag the output to pan, or change **Preview X / Y**.
+**Maximum preview side** bounds the work (512 pixels by default); smaller values
+make tuning faster.
+
+The raw output shows **one working-grid pixel per physical display pixel**,
+including on HiDPI screens. **Fill output preview** enlarges those same pixels to
+fill the right-hand output area using nearest-neighbor display scaling. It does
+not change the window, detection resolution, retained edge pixels or export.
+
+Only the visible crop plus a Gaussian/gradient margin is detected during tuning.
+It has its own cache and never runs cleanup, chain extraction or fitting. Crop
+normalization and connectivity can differ from the full grid. **Continue to
+mapping and fitting** runs the detector over the entire working grid, then cleanup,
+chains and fitting. Full generation still has the documented 256 MiB GPU budget;
+a small preview does not remove full-drawing size limits. Detector edits return
+to raw tuning; fitting edits reuse the full-grid detector/graph. **Back to raw edge
+tuning** lets you revisit the first stage. **Apply** or **Cancel and restore**
+returns the normal center controls. Drafts stay out of normal preview/export, and
+Cancel retains the exact accepted drawing.
+
+Use **Review pixels, chains and curves** to open an existing drawing directly at
+the mapping/fitting stage, with raw/cleaned
 pixels, nodes, loops, components, ordered chains and fitted geometry on the right.
-The generation dialog adds Line Tolerance in working pixels and Curve Preference.
+The mapping panel adds Line Tolerance in working pixels and Curve Preference.
 Its Review stage selector offers fitted curves/vertices, curves over chains,
 quadratic control polygons, and straight fits/vertices. Amber means straight,
 mint quadratic, red vertex, and violet control point/polygon. Fit controls reuse

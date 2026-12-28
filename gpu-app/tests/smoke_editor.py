@@ -50,6 +50,8 @@ try:
     controls.canny_generate_button.click();generation=next(iter(window.canny_dialogs.values()))
     generation.width_input.setValue(64);generation.height_input.setValue(64)
     wait_for(lambda:not generation.coalesce.isActive() and generation.job and generation.job.status=='ready')
+    generation.refresh();generation.continue_button.click()
+    wait_for(lambda:generation.job and generation.job.status=='ready')
     generation.refresh();generation.keep.click();node=controls.selected_canny();opening=r.canny_result(node)
     before=window.preview.export_image((96,96),2).tobytes();uploads=r.upload_count
     controls.canny_edit_button.click();editor=window.drawing_editor;settled()
@@ -106,7 +108,7 @@ try:
     assert window.preview.export_image((96,96),2).tobytes()==before
     window.restore_drawing(True);assert window.preview.export_image((96,96),2).tobytes()==after
     # Authored refitting must preserve the authored map instead of redetecting.
-    controls.canny_generate_button.click();generation=window.canny_dialogs[node.drawing_id]
+    controls.canny_review_button.click();generation=window.canny_dialogs[node.drawing_id]
     generation.preference.setValue(1.8);app.processEvents()
     assert generation.job is None and not generation.coalesce.isActive()
     generation.refit_button.click();editor=window.drawing_editor

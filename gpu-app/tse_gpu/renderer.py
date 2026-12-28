@@ -310,10 +310,10 @@ class Renderer:
             texture.release()
 
     def draw_canny_stage(self,target,size,result,stage='edges',region=(0.,0.,1.,1.),viewport=None):
-        """Internal GPU view of an accepted full-grid stage; no image readback.
+        """GPU view of a completed stage, cropped in its own top-left domain.
 
-        Region is a top-left display crop of already computed full-map data.
-        It never runs a cropped detector with missing neighborhoods/connectivity.
+        Generation tuning may supply a separate halo-padded crop result; applied
+        graphs and the diagnostics workbench always retain their full grid.
         """
         if len(region)!=4 or not (0<=region[0]<region[2]<=1 and 0<=region[1]<region[3]<=1):
             raise ValueError('Diagnostic region must be positive bounds in the unit square.')

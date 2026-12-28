@@ -2,7 +2,7 @@
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QSignalBlocker, QSize
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QSlider,
+from PySide6.QtWidgets import (QDoubleSpinBox, QSpinBox, QHBoxLayout, QLabel, QSlider,
     QToolButton, QWidget)
 
 
@@ -10,17 +10,19 @@ class NumericControl(QWidget):
     valueChanged = Signal(float)
     SCALE = 1000
 
-    def __init__(self, name, suffix='', minimum=0., maximum=1.):
+    def __init__(self, name, suffix='', minimum=0., maximum=1., *, decimals=3):
         super().__init__()
-        self.spinner = QDoubleSpinBox()
-        self.spinner.setDecimals(3)
+        self.decimals = decimals
+        self.SCALE = 10 ** decimals
+        self.spinner = QSpinBox() if decimals == 0 else QDoubleSpinBox()
+        if decimals:self.spinner.setDecimals(decimals)
         self.spinner.setRange(minimum, maximum)
-        self.spinner.setSingleStep(.01)
+        self.spinner.setSingleStep(1 if decimals == 0 else .01)
         self.spinner.setSuffix(suffix)
         self.spinner.setAccessibleName(name)
         self.slider = QSlider(Qt.Horizontal)
-        self.slider.setSingleStep(10)
-        self.slider.setPageStep(100)
+        self.slider.setSingleStep(max(1, round(.01*self.SCALE)))
+        self.slider.setPageStep(max(1, round(.1*self.SCALE)))
         self.slider.setAccessibleName(name)
         self.readout = QLabel()
         self.slider_page = QWidget()
@@ -51,7 +53,8 @@ class NumericControl(QWidget):
         layout.addWidget(self.slider_page, 1)
         layout.addWidget(self.mode_button)
         self.spinner.valueChanged.connect(self.number_changed)
-        self.slider.valueChanged.connect(lambda ticks: self.spinner.setValue(ticks / self.SCALE))
+        self.slider.valueChanged.connect(lambda ticks: self.spinner.setValue(
+            ticks if self.decimals == 0 else ticks / self.SCALE))
         self.sync_slider()
         self.show_slider(False)
 
@@ -66,8 +69,9 @@ class NumericControl(QWidget):
             self.slider.setRange(round(self.spinner.minimum() * self.SCALE),
                                  round(self.spinner.maximum() * self.SCALE))
             self.slider.setValue(round(self.value() * self.SCALE))
-        text = f'{self.value():.3f}{self.spinner.suffix()}'
-        self.readout.setText(f'{self.value():.3f}')
+        value = f'{self.value():.{self.decimals}f}'
+        text = value+self.spinner.suffix()
+        self.readout.setText(value)
         self.slider.setToolTip(text)
         self.readout.setToolTip(text)
 

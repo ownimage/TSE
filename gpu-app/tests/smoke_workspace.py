@@ -117,6 +117,9 @@ try:
     generation = window.canny_dialogs[node.drawing_id]
     wait(lambda: not generation.coalesce.isActive() and generation.job and generation.job.status == 'ready')
     generation.refresh()
+    generation.continue_button.click()
+    wait(lambda: generation.job and generation.job.status == 'ready')
+    generation.refresh()
     generation.keep.click()
     window.duplicate_transform()
     window.keep_canny(controls.selected_canny().drawing_id)

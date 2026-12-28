@@ -31,6 +31,8 @@ try:
     node=controls.selected_canny();dialog=window.canny_dialogs[node.drawing_id]
     dialog.width_input.setValue(160);dialog.height_input.setValue(128)
     wait_for(lambda:not dialog.coalesce.isActive() and dialog.job and dialog.job.status=='ready')
+    dialog.refresh();dialog.continue_button.click()
+    wait_for(lambda:dialog.job and dialog.job.status=='ready')
     dialog.refresh();dialog.keep.click();app.processEvents()
     result=r.canny_result(node);assert result and not dialog.isVisible()
     initial=window.preview.export_image((640,512),2).tobytes()

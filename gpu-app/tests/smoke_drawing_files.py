@@ -40,6 +40,8 @@ try:
     controls.canny_generate_button.click();generation=next(iter(window.canny_dialogs.values()))
     generation.width_input.setValue(48);generation.height_input.setValue(32)
     wait(lambda:not generation.coalesce.isActive() and generation.job and generation.job.status=='ready')
+    generation.refresh();generation.continue_button.click()
+    wait(lambda:generation.job and generation.job.status=='ready')
     generation.refresh();generation.keep.click()
     controls.canny_edit_button.click();editor=window.drawing_editor;settle(editor)
     editor.tool.setCurrentIndex(editor.tool.findData('on'))

@@ -143,6 +143,7 @@ class NeighborhoodJob:
     def __init__(self, owner, node_id, generation, prefix, settings, input_key, key, reuse):
         self.owner, self.node_id, self.generation = owner, node_id, generation
         self.prefix, self.settings, self.input_key, self.key = prefix, settings, input_key, key
+        self.sample_region = (0.,0.,1.,1.)
         self.status, self.error, self.result = 'pending', '', None
         self.planes, self.revisions, self.done = {}, {}, set()
         self.stage, self.tile_index, self.fence = 0, 0, None
@@ -229,7 +230,8 @@ class NeighborhoodJob:
         if name == 'input':
             w,h = self.settings.size
             self.owner.renderer.draw(self.input_fbo, (w,h), self.prefix, self.settings.samples,
-                                     viewport=(x,y,*extent), sample_origin=(0,0),canny_bindings=self.canny_bindings)
+                                     viewport=(x,y,*extent), sample_origin=(0,0),canny_bindings=self.canny_bindings,
+                                     sample_region=self.sample_region)
         else:
             if name == 'luminance':
                 program = self.owner.luminance
@@ -288,13 +290,17 @@ class NeighborhoodStages:
         self.counters.allocated_bytes += count
         self.counters.peak_bytes = max(self.counters.peak_bytes, self.counters.allocated_bytes)
 
-    def request(self, node_id, prefix, settings):
+    def request(self, node_id, prefix, settings, *, sample_region=(0.,0.,1.,1.)):
         if self.closed:
             raise RuntimeError('Neighborhood resources were released.')
         if not isinstance(node_id, str) or not node_id:
             raise ValueError('A stable node identifier is required.')
         if self.renderer.texture is None:
             raise RuntimeError('Open an image first.')
+        sample_region = tuple(sample_region)
+        if (len(sample_region)!=4 or not all(math.isfinite(v) for v in sample_region) or
+                not (0<=sample_region[0]<sample_region[2]<=1 and 0<=sample_region[1]<sample_region[3]<=1)):
+            raise ValueError('Sampling region must be positive bounds in the unit square.')
         limit = min(self.ctx.info['GL_MAX_TEXTURE_SIZE'], self.ctx.info['GL_MAX_RENDERBUFFER_SIZE'])
         if max(settings.size) > limit:
             raise ValueError(f'Working dimensions exceed the GPU limit ({limit}).')
@@ -302,6 +308,9 @@ class NeighborhoodStages:
         prefix = tuple(node for node in prefix if node.enabled)
         values = self.renderer.dependency_values(prefix)
         input_key = self.renderer.source_generation, settings.size, settings.samples, values
+        # Transient tuning crops have independent content/cache identities. Full
+        # graph generation always uses the default full-domain request.
+        if sample_region != (0.,0.,1.,1.):input_key += (sample_region,)
         from .raster_canny import CannySettings, CannyRasterJob, plan
         stage_keys, groups, specifications, scratch_bytes, key = plan(settings, input_key)
         raster = isinstance(settings, CannySettings)
@@ -337,6 +346,7 @@ class NeighborhoodStages:
         # Retain reusable intermediates before retiring the previous job.
         factory = CannyRasterJob if raster else NeighborhoodJob
         job = factory(self, node_id, self.generation+1, prefix, settings, input_key, key, reuse)
+        job.sample_region = sample_region
         self.generation += 1
         job.revisions.update(revisions)
         job.stage_keys = stage_keys

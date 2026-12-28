@@ -71,6 +71,24 @@ class NeighborhoodTests(unittest.TestCase):
             self.target.use()
             renderer.release()
 
+    def test_tuning_crop_samples_native_grid_and_keys_include_its_location(self):
+        source=Image.new('RGBA',(40,35))
+        source.putdata([(x*6,y*7,(x+y)*3,255) for y in range(35) for x in range(40)])
+        self.renderer.upload(source.size,source.tobytes())
+        settings=NeighborhoodSettings((23,19))
+        for x,y in ((4,9),(10,3)):
+            region=(x/40,y/35,(x+23)/40,(y+19)/35)
+            job=self.stages.request('tuning',(),settings,sample_region=region)
+            result=self.complete(job)
+            expected=source.crop((x,y,x+23,y+19)).transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes()
+            self.assertEqual(result.texture('input').read(),expected)
+            self.assertIs(self.stages.request('tuning',(),settings,sample_region=region),job)
+        self.assertEqual(self.stages.counters.input_runs,2)
+        self.assertEqual(self.renderer.upload_count,2)
+        self.assertEqual(self.renderer.readback_count,0)
+        for region in ((0,0,0,1),(-.1,0,.5,1),(0,0,1,float('nan'))):
+            with self.assertRaises(ValueError):self.stages.request('tuning',(),settings,sample_region=region)
+
     def test_luminance_and_convolution_match_captured_java(self):
         folder = Path(__file__).with_name('fixtures')/'canny'
         with gzip.open(folder/'detector-default.json.gz', 'rt') as stream:
@@ -100,6 +118,9 @@ class NeighborhoodTests(unittest.TestCase):
         result = self.complete(self.stages.request('canny-a', prefix, NeighborhoodSettings(size,samples=2)))
         self.assertEqual(result.texture('input').read(), self.renderer.export_rgba(size,prefix,samples=2))
         self.assertEqual(self.renderer.upload_count, 2)
+        # Export releases its temporary FBO; restore the live test target before
+        # subsequent allocations try to restore ModernGL's last framebuffer.
+        self.target.use()
 
     def test_dependencies_reuse_resources_and_ignore_downstream_views(self):
         settings = NeighborhoodSettings((37,29))

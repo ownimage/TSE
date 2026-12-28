@@ -199,6 +199,8 @@ class WorkspaceActions:
                 for node, result in staged:
                     renderer.commit_canny(node, result)
                     committed.append(node.drawing_id)
+                if self.preview.generation_scene:
+                    self.preview.generation_scene.reject()
                 if before_publish:
                     before_publish()
             except Exception:
