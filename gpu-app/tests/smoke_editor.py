@@ -9,7 +9,7 @@ from PySide6.QtGui import QWheelEvent
 from tse_gpu.app import Window,configure_opengl
 from tse_gpu.transforms import CannyEdge
 
-configure_opengl();app=QApplication([]);window=Window();window.show();failures=[]
+configure_opengl();app=QApplication([]);window=Window(settings_dir=Path('.test-output')/'settings'/'smoke_editor');window.show();failures=[]
 window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append)
 
 def wait_for(predicate):

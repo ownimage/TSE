@@ -4,19 +4,19 @@ import sys
 
 import moderngl
 from PIL import Image, ImageOps
-from PySide6.QtCore import Qt, Signal, QRectF
-from PySide6.QtGui import QSurfaceFormat, QOpenGLContext, QAction
+from PySide6.QtCore import Qt, Signal, QRectF, QRect
+from PySide6.QtGui import QSurfaceFormat, QOpenGLContext, QAction, QRegion
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
     QVBoxLayout, QFormLayout, QGroupBox, QLabel, QPushButton,
-    QSpinBox, QComboBox, QCheckBox, QTabBar, QFileDialog, QMessageBox, QScrollArea)
+    QSpinBox, QComboBox, QCheckBox, QFileDialog, QMessageBox, QScrollArea)
 
 from .renderer import Renderer
 from .transform_controls import TransformStack
 from .output_settings import OUTPUT_PRESETS
 from .overlay_canvas import OverlayCanvas
-from .overlay_controls import guides
 from .transforms import CannyEdge
+from .workspace_actions import WorkspaceActions
 
 
 def configure_opengl():
@@ -48,14 +48,44 @@ class Preview(QOpenGLWidget):
         self.renderer = None
         self.transforms = ()
         self.display_transforms = None
+        self.before_transforms = ()
+        self.comparison_panel = None
         self.canny_diagnostic = None
         self.editor_scene=None
         self.overlay = OverlayCanvas(self)
+        self.before_overlay = OverlayCanvas(self)
+        self.before_overlay.hide()
         self.setMinimumSize(320, 240)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.overlay.setGeometry(self.rect())
+        self.before_overlay.setGeometry(self.rect())
+        self.update_overlay_masks()
+
+    def update_overlay_masks(self):
+        if self.comparison_panel is not None:
+            panel = self.comparison_panel.geometry()
+            self.before_overlay.setMask(QRegion(QRect(0, 0, panel.left(), self.height())))
+            self.overlay.setMask(QRegion(QRect(panel.right()+1, 0,
+                max(0, self.width()-panel.right()-1), self.height())))
+
+    def image_viewports(self, size):
+        """Two squares in one Qt framebuffer, sharing all GPU resources."""
+        width, height = size
+        if self.comparison_panel is None:
+            side = max(1, min(width, height))
+            return ((width-side)//2, (height-side)//2, side, side),
+        panel = self.comparison_panel.geometry()
+        sx = width / self.width()
+        # Use the actual FBO dimensions, including fractional Qt device scales.
+        end = int(panel.left()*sx)
+        start = int((panel.right()+1)*sx)
+        result = []
+        for left, right in ((0, end), (start, width)):
+            side = max(1, min(right-left, height))
+            result.append((left+(right-left-side)//2, (height-side)//2, side, side))
+        return tuple(result)
 
     def initializeGL(self):
         try:
@@ -168,8 +198,15 @@ class Preview(QOpenGLWidget):
             width, height = target.size
             # The image domain is always the full 1×1 unit square, independent
             # of source aspect ratio, crop bounds and export dimensions.
-            side = max(1, min(width, height))
-            left,bottom = (width-side)//2,(height-side)//2
+            viewports = self.image_viewports(target.size)
+            left,bottom,side,_ = viewports[-1]
+            if self.comparison_panel is not None:
+                bx,by,bs,_ = viewports[0]
+                self.renderer.draw(target, (bs, bs), self.before_transforms, checker=True,
+                    viewport=viewports[0])
+                self.before_overlay.set_image_rect(QRectF(bx*self.width()/width,
+                    (height-by-bs)*self.height()/height, bs*self.width()/width, bs*self.height()/height))
+                self.update_overlay_masks()
             stack = self.transforms if self.display_transforms is None else self.display_transforms
             diagnostic=self.canny_diagnostic
             scene=self.editor_scene
@@ -199,11 +236,12 @@ class Preview(QOpenGLWidget):
             self.update()
 
 
-class Window(QMainWindow):
-    def __init__(self):
+class Window(WorkspaceActions, QMainWindow):
+    def __init__(self, settings_dir=None):
         super().__init__()
         self.setWindowTitle('Through Strange Eyes · GPU')
-        self.resize(1160, 760)
+        self.resize(1500, 850)
+        self.init_workspace(settings_dir)
         self.preview = Preview()
         self.preview.ready.connect(lambda device: self.statusBar().showMessage(f'GPU: {device} · Open an image to begin'))
         self.preview.ready.connect(self.gpu_ready)
@@ -220,7 +258,7 @@ class Window(QMainWindow):
         title = QLabel('THROUGH STRANGE EYES\nGPU image studio')
         title.setStyleSheet('font-size: 18px; font-weight: bold; padding: 10px 0')
         stack.addWidget(title)
-        source = QGroupBox('1 · Source image')
+        source = QGroupBox('Source image')
         source_layout = QVBoxLayout(source)
         self.source_label = QLabel('Open an image to begin')
         self.source_label.setWordWrap(True)
@@ -231,6 +269,7 @@ class Window(QMainWindow):
         stack.addWidget(source)
 
         self.transform_stack = TransformStack()
+        self.transform_stack.node_factory = lambda kind: self.properties.node(kind)
         self.transform_stack.changed.connect(self.change_transforms)
         self.preview.transforms = self.transform_stack.nodes
         stack.addWidget(self.transform_stack)
@@ -244,7 +283,7 @@ class Window(QMainWindow):
         self.transform_stack.loadDrawingRequested.connect(self.load_canny_drawing)
         self.transform_stack.duplicateRequested.connect(self.duplicate_transform)
 
-        output = QGroupBox('3 · Render output')
+        output = QGroupBox('Render output')
         form = QFormLayout(output)
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.output_preset = QComboBox()
@@ -286,7 +325,7 @@ class Window(QMainWindow):
         form.addRow(self.sample_label)
         self.save_button = QPushButton('Save PNG…')
         self.save_button.setEnabled(False)
-        self.save_button.clicked.connect(self.save_image)
+        self.save_button.clicked.connect(lambda: self.save_image())
         form.addRow(self.save_button)
         stack.addWidget(output)
         hint = QLabel('Preview uses one sample per pixel. Export evaluates the transform at every subpixel sample.')
@@ -298,47 +337,42 @@ class Window(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFixedWidth(332)
         root = QWidget()
-        layout = QHBoxLayout(root)
-        layout.addWidget(scroll)
-        comparison = QVBoxLayout()
-        view_options = QHBoxLayout()
-        self.comparison_scope = QComboBox()
-        self.comparison_scope.addItems(['Selected transform','Whole stack'])
-        self.comparison_scope.setAccessibleName('Before and After comparison scope')
-        view_options.addWidget(QLabel('Compare'))
-        view_options.addWidget(self.comparison_scope)
-        view_options.addStretch()
+        layout = QVBoxLayout(root)
+        headers = QHBoxLayout()
+        self.before_label = QLabel('Before')
+        self.before_label.setAlignment(Qt.AlignCenter)
+        headers.addWidget(self.before_label, 1)
         self.show_guides = QCheckBox('Show controls')
         self.show_guides.setChecked(True)
-        view_options.addWidget(self.show_guides)
-        comparison.addLayout(view_options)
-        self.preview_tabs = QTabBar()
-        self.preview_tabs.addTab('Before')
-        self.preview_tabs.addTab('After')
-        self.preview_tabs.addTab('Canny graph')
-        self.preview_tabs.setTabEnabled(2,False)
-        self.preview_tabs.setCurrentIndex(1)
-        comparison.addWidget(self.preview_tabs)
+        self.show_guides.setFixedWidth(332)
+        headers.addWidget(self.show_guides)
         self.comparison_label = QLabel()
+        self.comparison_label.setAlignment(Qt.AlignCenter)
         self.comparison_label.setWordWrap(True)
-        comparison.addWidget(self.comparison_label)
-        comparison.addWidget(self.preview,1)
+        headers.addWidget(self.comparison_label, 1)
+        layout.addLayout(headers)
+        # The controls are a child of the one GL widget. Its two side viewports
+        # share the source texture, program cache, jobs and resource ownership.
+        preview_layout = QHBoxLayout(self.preview)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.setSpacing(0)
+        preview_layout.addStretch(1)
+        preview_layout.addWidget(scroll)
+        preview_layout.addStretch(1)
+        self.preview.comparison_panel = scroll
+        self.preview.before_overlay.show()
+        scroll.raise_()
+        layout.addWidget(self.preview, 1)
         self.overlay_hint = QLabel()
         self.overlay_hint.setWordWrap(True)
-        comparison.addWidget(self.overlay_hint)
-        layout.addLayout(comparison,1)
-        self.comparison_scope.currentIndexChanged.connect(lambda: self.update_comparison(cancel=True))
-        self.preview_tabs.currentChanged.connect(lambda: self.update_comparison(cancel=True))
+        layout.addWidget(self.overlay_hint)
         self.show_guides.toggled.connect(lambda: self.update_comparison(cancel=True))
         self.transform_stack.selectionChanged.connect(lambda: self.update_comparison(cancel=True))
         self.preview.overlay.edited.connect(self.transform_stack.edit_selected)
+        self.preview.before_overlay.edited.connect(self.transform_stack.edit_selected)
         self.update_comparison()
         self.setCentralWidget(root)
-        for name, shortcut, callback in [('Open image…', 'Ctrl+O', self.open_image), ('Save PNG…', 'Ctrl+Shift+S', self.save_image)]:
-            action = QAction(name, self)
-            action.setShortcut(shortcut)
-            action.triggered.connect(callback)
-            self.menuBar().addAction(action)
+        self.create_workspace_menus()
         self.generate_edges_action=QAction('Generate Edges…',self)
         self.generate_edges_action.setShortcut('Ctrl+E');self.generate_edges_action.setEnabled(False)
         self.generate_edges_action.triggered.connect(self.generate_edges)
@@ -354,6 +388,7 @@ class Window(QMainWindow):
         self.undo_drawing_action.triggered.connect(lambda:self.restore_drawing(False))
         self.redo_drawing_action.triggered.connect(lambda:self.restore_drawing(True))
         self.canny_menu.addAction(self.undo_drawing_action);self.canny_menu.addAction(self.redo_drawing_action)
+        self.apply_properties(self.properties)
         self.update_canny_controls()
 
     def duplicate_transform(self):
@@ -428,9 +463,9 @@ class Window(QMainWindow):
             dialog=self.canny_dialogs.get(drawing_id)
             if dialog and dialog.session:dialog.reject()
             self.drawing_editor=DrawingEditor(self,drawing_id)
-            self.transform_stack.setEnabled(False);self.preview_tabs.setEnabled(False)
-            self.comparison_scope.setEnabled(False);self.show_guides.setEnabled(False)
+            self.transform_stack.setEnabled(False);self.show_guides.setEnabled(False)
             self.preview.overlay.set_scene(None,'after',False,True)
+            self.preview.before_overlay.set_scene(None,'before',False,True)
             self.comparison_label.setText('Edit Canny drawing · pixel and chain tools')
             self.update_canny_controls()
         except Exception as exc:QMessageBox.critical(self,'Could not edit drawing',str(exc))
@@ -490,6 +525,8 @@ class Window(QMainWindow):
             self.preview.renderer.ctx.info.get('GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS',0)//3)
         self.transform_stack.canny_available(self.preview.renderer.ctx.version_code>=430 and maximum>0,maximum)
         self.update_canny_controls()
+        if self.settings_warning:
+            self.statusBar().showMessage(self.settings_warning)
 
     def gpu_error(self, message):
         self.save_button.setEnabled(False)
@@ -554,12 +591,12 @@ class Window(QMainWindow):
         if not self.source or node is None:return
         try:
             dialog=self.canny_dialog(node.drawing_id);dialog.begin()
-            self.preview_tabs.setCurrentIndex(2);self.update_edge_view()
+            self.graph_review_id=node.drawing_id;self.update_comparison(cancel=True)
         except Exception as exc:QMessageBox.critical(self,'Could not generate edges',str(exc))
 
     def review_canny(self,drawing_id):
-        self.canny_dialog(drawing_id)
-        self.preview_tabs.setCurrentIndex(2);self.update_edge_view()
+        dialog=self.canny_dialog(drawing_id);dialog.begin()
+        self.graph_review_id=drawing_id;self.update_comparison(cancel=True)
 
     def keep_canny(self,drawing_id):
         node=self.canny_node(drawing_id)
@@ -625,63 +662,49 @@ class Window(QMainWindow):
         else:text='Generate Edges to create this transform’s drawing.' if available else 'Open an image to generate edges. OpenGL 4.3 is required.'
         controls.canny_status.setText(text)
 
+    def end_canny_review(self):
+        self.graph_review_id = None
+        self.preview.canny_diagnostic = None
+        self.update_comparison(cancel=True)
+
     def update_edge_view(self):
         self.update_canny_controls()
-        if self.preview_tabs.currentIndex()!=2:return
-        node=self.transform_stack.selected_canny()
-        dialog=self.canny_dialogs.get(node.drawing_id) if node else None
-        self.preview.canny_diagnostic=dialog.view() if dialog else None
-        self.comparison_label.setText(dialog.status.text() if dialog and dialog.session else self.transform_stack.canny_status.text())
+        if not self.graph_review_id:
+            return
+        dialog = self.canny_dialogs.get(self.graph_review_id)
+        self.preview.canny_diagnostic = dialog.view() if dialog else None
+        self.comparison_label.setText('After · Canny review')
         self.preview.update()
 
     def update_comparison(self, cancel=False):
         if self.drawing_editor:
             self.update_canny_controls();self.preview.update();return
-        selected_canny=self.transform_stack.selected_canny()
-        self.preview_tabs.setTabEnabled(2,selected_canny is not None)
-        if self.preview_tabs.currentIndex()==2 and selected_canny is None:
-            self.preview_tabs.setCurrentIndex(1);return
         self.update_canny_controls()
-        edges=self.preview_tabs.currentIndex()==2
-        self.comparison_scope.setEnabled(not edges);self.show_guides.setEnabled(not edges)
-        if edges:
-            self.preview.overlay.set_scene(None,'after',False,cancel)
-            self.overlay_hint.setText('Node-local graph review. Save PNG includes the applied Canny drawing from the complete transform stack.')
-            self.update_edge_view();return
-        self.preview.canny_diagnostic=None
         nodes = self.transform_stack.nodes
         row = self.transform_stack.list.currentRow()
-        side = 'before' if self.preview_tabs.currentIndex() == 0 else 'after'
         selected = 0 <= row < len(nodes)
         node = nodes[row] if selected else None
-        whole = self.comparison_scope.currentIndex() == 1
-        if whole:
-            self.preview.display_transforms = () if side == 'before' else nodes
-            self.comparison_label.setText('Original source' if side == 'before' else 'Complete stack result')
-            local = selected and (row == 0 if side == 'before' else row == len(nodes)-1)
-        elif selected:
-            self.preview.display_transforms = nodes[:row] if side == 'before' else nodes[:row+1]
-            self.comparison_label.setText(f'{side.capitalize()} {row+1} · {node.title}' + ('' if node.enabled else ' (off)'))
-            local = True
-        else:
-            self.preview.display_transforms = ()
-            self.comparison_label.setText('Source image · no transform selected')
-            local = False
+        if self.graph_review_id and (not isinstance(node, CannyEdge) or node.drawing_id != self.graph_review_id):
+            self.graph_review_id = None
+        self.preview.before_transforms = nodes[:row] if selected else ()
+        self.preview.display_transforms = nodes[:row+1] if selected else nodes
+        title = f'{row+1} · {node.title}' + ('' if node.enabled else ' (off)') if selected else 'source image'
+        self.before_label.setText(f'Before {title}')
+        self.comparison_label.setText(f'After {title}')
+        reviewing = self.graph_review_id is not None
+        self.show_guides.setEnabled(not reviewing)
         ready = self.preview.renderer is not None and self.preview.renderer.texture is not None
-        enabled = self.show_guides.isChecked() and local and ready and node.enabled
-        self.preview.overlay.set_scene(node,side,enabled,cancel)
-        if selected and not node.enabled:
-            hint = 'This transform is off. Check its row to use it again.'
-        elif whole and selected and not local and self.show_guides.isChecked():
-            hint = 'Choose Selected transform to edit its controls on the image.'
-        elif enabled and any(item.draggable for item in guides(node,side)):
-            hint = 'Drag colored lines or handles; Escape cancels a drag.'
-        elif enabled and any(item.draggable for item in guides(node,'after' if side == 'before' else 'before')):
-            hint = 'Draggable controls for this transform are on the other tab.'
+        enabled = bool(self.show_guides.isChecked() and selected and ready and node.enabled and not reviewing)
+        self.preview.before_overlay.set_scene(node, 'before', enabled, cancel)
+        self.preview.overlay.set_scene(node, 'after', enabled, cancel)
+        if reviewing:
+            self.overlay_hint.setText('Canny review · Apply or Cancel returns to the transformed image.')
+            self.update_edge_view()
         else:
-            hint = ''
-        self.overlay_hint.setText((hint+'  ' if hint else '')+'Save PNG always exports the complete stack without guides.')
-        self.preview.update()  # Qt coalesces repeated events; no image upload/readback.
+            self.preview.canny_diagnostic = None
+            hint = 'Drag coloured lines or handles; Escape cancels a drag. ' if enabled else ''
+            self.overlay_hint.setText(hint+'Save PNG exports the complete stack without guides.')
+        self.preview.update()
 
     def update_sample_label(self):
         self.sample_label.setText(f'{self.samples.value()**2} samples per output pixel; final dimensions stay as specified.')
@@ -713,33 +736,53 @@ class Window(QMainWindow):
     def load_path(self, path):
         try:
             if self.drawing_editor:self.drawing_editor.reject()
+            path = Path(path).resolve()
+            properties = self.properties_for_image(path)
+            transform_path = path.with_suffix('.tsetransform')
+            from .transform_file import read_stack
+            package = read_stack(transform_path) if properties.auto_load_transforms and transform_path.is_file() else None
             with Image.open(path) as original:
                 image = ImageOps.exif_transpose(original).convert('RGBA')
-                self.preview.load_image(image.size, image.tobytes())
+                rgba = image.tobytes()
+            def open_source():
+                if self.preview.renderer is None:
+                    raise RuntimeError('The GPU preview is unavailable. Check your graphics driver.')
+                self.preview.renderer.upload(image.size, rgba)
                 self.source_size = image.size
-                self.use_original_size()
                 self.original_size_button.setEnabled(True)
-            self.source = Path(path)
-            for dialog in self.canny_dialogs.values():dialog.source_changed()
+                self.source = Path(path)
+                self.apply_properties(properties, base=False)
+            output = {name: getattr(properties, name) for name in ('width', 'height', 'dpi', 'samples')}
+            self.replace_stack(package if package else ((), output, {}), before_publish=open_source)
+            self.transform_path = transform_path if package else None
+            self.properties_path = path.with_suffix('.tseproperties')
+            self.image_save_path = None
             self.source_label.setText(f'{self.source.name}\n{image.width} × {image.height}')
             self.update_comparison(cancel=True)
             self.save_button.setEnabled(True)
+            self.save_image_action.setEnabled(True)
+            self.save_image_as_action.setEnabled(True)
+            self.remember_image(path)
             self.statusBar().showMessage(f'GPU: {self.preview.renderer.device} · Source uploaded once')
         except Exception as exc:
             QMessageBox.critical(self, 'Could not open image', str(exc))
 
-    def save_image(self):
+    def save_image(self, save_as=True):
         if not self.source:
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Save rendered image', str(self.source.with_name(self.source.stem + '-gpu.png')), 'PNG image (*.png)')
+        path = None if save_as else self.image_save_path
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, 'Save rendered image', str(self.source.with_name(self.source.stem + '-gpu.png')), 'PNG image (*.png)')
         if not path:
             return
+        path = str(path)
         if not path.lower().endswith('.png'):
             path += '.png'
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             image = self.preview.export_image((self.width_input.value(), self.height_input.value()), self.samples.value())
             image.save(path, format='PNG', dpi=(self.dpi.value(), self.dpi.value()))
+            self.image_save_path = Path(path)
             self.last_saved_size = image.size
             self.last_size_button.setEnabled(True)
             self.statusBar().showMessage(f'Saved {path} · {self.samples.value()**2} GPU samples/pixel')

@@ -28,7 +28,7 @@ class GenerateEdgesDialog(QDialog):
         root=QVBoxLayout(self)
         scroll=QScrollArea();scroll.setWidgetResizable(True);panel=QWidget();scroll.setWidget(panel)
         root.addWidget(scroll);layout=QVBoxLayout(panel)
-        note=QLabel('Generate from this Canny transform’s input. Review fitted geometry in the Canny graph tab. Apply commits pixels and curves to normal preview and PNG output.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Generate from this Canny transform’s input. Review fitted geometry on the right. Apply commits pixels and curves to normal preview and PNG output.');note.setWordWrap(True);layout.addWidget(note)
         form=QFormLayout();layout.addLayout(form)
         self.width_input=QSpinBox();self.height_input=QSpinBox()
         for c in (self.width_input,self.height_input):c.setRange(1,32768);c.setValue(512)
@@ -232,7 +232,7 @@ class GenerateEdgesDialog(QDialog):
         if existing:self.window.transform_stack.update_canny(self.node_id,generation=settings)
         self.accepted=self.preview.renderer.canny_result(self.node())
         self.job=None;self.load_settings(settings)
-        self.window.preview_tabs.setCurrentIndex(1)
+        self.window.end_canny_review()
         self.changed.emit()
         super().accept()
 
@@ -251,6 +251,7 @@ class GenerateEdgesDialog(QDialog):
             self.status.setText(f"{s['active_pixels']:,} pixels · {s['nodes']:,} nodes · {s['chains']:,} chains")
             self.upstream_changed()
         else:self.status.setText('Generate Edges to review pixels and chains.')
+        self.window.end_canny_review()
         self.changed.emit();super().reject()
 
     def source_changed(self):

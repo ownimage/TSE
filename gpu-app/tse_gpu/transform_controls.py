@@ -26,8 +26,9 @@ class TransformStack(QGroupBox):
     duplicateRequested = Signal()
 
     def __init__(self):
-        super().__init__('2 · Transform stack')
-        self.nodes = (Wrap(),)
+        super().__init__('Transform stack')
+        self.nodes = ()
+        self.node_factory = lambda kind: kind()
         self.max_canny_nodes=None
         self.chain_context=None;self.chain_key=None
         self.chain_base=(0,None)
@@ -42,10 +43,17 @@ class TransformStack(QGroupBox):
         picker.addWidget(self.type_picker, 1)
         picker.addWidget(self.add_button)
         layout.addLayout(picker)
-        layout.addWidget(QLabel('Source → top to bottom → output'))
-        layout.addWidget(QLabel('Check a row to use that transform.'))
         self.list = QListWidget()
         self.list.setAccessibleName('Transform stack')
+        self.list.setStyleSheet('''
+            QListWidget::item { padding: 3px 0; border: 1px solid transparent; }
+            QListWidget::item:selected {
+                background: #245b85; color: white; border: 1px solid #72d4ff;
+            }
+            QListWidget::item:selected:!active {
+                background: #245b85; color: white; border: 1px solid #72d4ff;
+            }
+        ''')
         self.list.setFixedHeight(110)
         self.list.currentRowChanged.connect(self.select_transform)
         self.list.currentRowChanged.connect(self.selectionChanged)
@@ -94,8 +102,8 @@ class TransformStack(QGroupBox):
             if kind is CannyEdge:
                 self.canny_tabs=QTabWidget();form.addRow(self.canny_tabs)
                 for label,names in (
-                    ('Lines',('show_lines','line_color','line_opacity','thin_width','medium_width','thick_width')),
-                    ('Lengths',('equalize','short_length','medium_length','long_length')),
+                    ('Lines',('long_length','thick_width','medium_length','medium_width',
+                        'short_length','thin_width','equalize','show_lines','line_color','line_opacity')),
                     ('Ends',('end_shape','end_length_type','end_percent','end_pixels','end_thickness')),
                     ('Shadow',('show_shadow','shadow_x','shadow_y','shadow_width','shadow_color','shadow_opacity')),
                     ('Pixels',('show_pixels','pixel_color','white_fade','background')),
@@ -103,12 +111,19 @@ class TransformStack(QGroupBox):
                     tab=QWidget();group=QFormLayout(tab);group.setRowWrapPolicy(QFormLayout.WrapLongRows)
                     self.canny_tabs.addTab(tab,label)
                     for name in names:target_forms[name]=group
+                    if label=='Lines':line_order=names
+                    if label=='Ends':self.canny_ends_form=group
                     if label=='Chain':chain_tab_form=group
-            for name, spec in PARAMETERS[kind].items():
+            parameter_names = tuple(PARAMETERS[kind])
+            if kind is CannyEdge:
+                parameter_names = line_order + tuple(name for name in parameter_names if name not in line_order)
+            for name in parameter_names:
+                spec = PARAMETERS[kind][name]
                 label = f'{kind.title} {spec.label}'
                 if spec.kind == 'number':
                     field = NumericControl(label, minimum=spec.minimum, maximum=spec.maximum)
                     signal = field.valueChanged
+                    if kind is CannyEdge:field.mode_button.toggled.connect(self.refresh_editor_size)
                 elif spec.kind == 'bool':
                     field = QCheckBox(spec.label)
                     signal = field.toggled
@@ -164,7 +179,8 @@ class TransformStack(QGroupBox):
         self.reset_button = QPushButton('Reset selected transform')
         self.reset_button.clicked.connect(self.reset_transform)
         layout.addWidget(self.reset_button)
-        self.refresh_list(0)
+        self.refresh_list(-1)
+        self.canny_tabs.currentChanged.connect(self.refresh_editor_size)
 
     def selected_canny(self):
         row=self.list.currentRow()
@@ -308,16 +324,30 @@ class TransformStack(QGroupBox):
             controls['extend'].setEnabled(node.point)
         if isinstance(node,CannyEdge):
             for name in ('short_length','medium_length','long_length'):controls[name].setEnabled(node.equalize==0)
-            controls['end_percent'].setEnabled(node.end_length_type==0)
-            controls['end_pixels'].setEnabled(node.end_length_type==1)
+            self.canny_ends_form.setRowVisible(controls['end_percent'],node.end_length_type==0)
+            self.canny_ends_form.setRowVisible(controls['end_pixels'],node.end_length_type==1)
+            self.canny_tabs.updateGeometry()
+            self.refresh_editor_size()
         for field in controls.values():
             field.blockSignals(False)
 
     def show_editor(self, selected):
         for index, page in enumerate(self.editor_pages):
             page.setVisible(index == selected)
+        self.refresh_editor_size()
+
+    def refresh_editor_size(self, *_):
+        row = self.list.currentRow()
+        selected = TRANSFORM_TYPES.index(type(self.nodes[row]))+1 if 0<=row<len(self.nodes) else 0
+        if selected and isinstance(self.nodes[row],CannyEdge):
+            tabs = self.canny_tabs
+            # QTabWidget otherwise reserves room for its largest hidden page.
+            chrome = tabs.sizeHint().height() - max(tabs.widget(i).sizeHint().height() for i in range(tabs.count()))
+            tabs.setFixedHeight(chrome + tabs.currentWidget().sizeHint().height())
+            self.editor_pages[selected].layout().activate()
         # Hidden pages must not leave the old editor's short height constraining
         # a newly selected control-heavy page inside the outer scroll area.
+        self.editors.layout().invalidate()
         self.editors.setMinimumHeight(self.editor_pages[selected].minimumSizeHint().height())
         self.editors.updateGeometry()
 
@@ -325,7 +355,7 @@ class TransformStack(QGroupBox):
         kind = self.type_picker.currentData()
         if kind is CannyEdge and self.max_canny_nodes is not None and sum(isinstance(n,CannyEdge) for n in self.nodes)>=self.max_canny_nodes:
             self.validation_message.setText(f'This GPU supports at most {self.max_canny_nodes} Canny nodes in one stack.');return
-        self.nodes += (kind(),)
+        self.nodes += (self.node_factory(kind),)
         self.refresh_list(len(self.nodes) - 1)
         self.changed.emit(self.nodes)
 

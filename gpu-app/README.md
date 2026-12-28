@@ -8,20 +8,21 @@ CannyEdge planning and behavior capture are in the
 baselines and a test-only exporter. **Canny Edge** is available in the transform
 picker with generated pixels, fitted-geometry review, and analytic styled curve
 output, a node-local pixel/chain/vertex editor, and versioned standalone drawing files.
-General project persistence remains separate work.
+Transform stacks can be saved separately from images, including accepted Canny
+drawings. Complete projects with embedded source images remain separate work.
 Steps 1–2 implement the internal GPU raster detector, complete hysteresis, and
 cached resource lifecycle. See the [raster implementation and memory review](docs/canny/step-2.md).
 The internal stage viewer runs with
 `python -m tse_gpu.canny_diagnostics path/to/image.png` (OpenGL 4.3 required).
 Step 3 adds GPU cleanup, compact pixel graphs and ordered chains, and makes them
 visible through each **Canny Edge** node's **Generate Edges…** controls and
-**Canny graph** tab. Applied pixels participate in preview and PNG export.
+right-hand review view. Applied pixels participate in preview and PNG export.
 See the [graph implementation, checkpoint and performance report](docs/canny/step-3.md).
 Step 4 adds GPU straight/corner approximation, chain merging and quadratic Béziers,
 with Line Tolerance, Curve Preference and four geometry review views in that same
 workflow. See the [fitting implementation and measurements](docs/canny/step-4.md).
 Step 5 evaluates styled lines and quadratic Béziers inside inverse sampling using
-a GPU spatial hierarchy. Its **Lines / Lengths / Ends / Shadow / Pixels / Chain**
+a GPU spatial hierarchy. Its **Lines / Ends / Shadow / Pixels / Chain**
 controls affect normal preview and PNG export. See the
 [styled sampling, compatibility and performance report](docs/canny/step-5.md).
 Step 6 adds **Edit pixels and chains…**, zoom/pan, GPU brushes/picks, vertex
@@ -35,8 +36,8 @@ Requires Python 3.14 (the version tested here), a hardware OpenGL 3.3 driver and
 desktop session. The local `.venv` is already set up in this workspace. Run from
 the repository root:
 
-```powershell
-.\gpu-app\run.ps1
+```cmd
+gpu-app\run.cmd
 ```
 
 For a fresh checkout:
@@ -63,7 +64,8 @@ On Linux, use `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
    keeping its position and settings. Off rows are marked **(off)** and can still
    be edited or moved. Reset preserves the Use setting. Checking the row again
    restores its effect in both preview and export.
-   Each numeric parameter has a **Slider / Number** button to switch its editor. Values
+   Each numeric parameter has a small slider/spinner icon button, using the
+   original Java artwork, to switch its editor. Values
    and limits are shared between both modes; sliders show a numeric readout.
 3. Select a row to edit its parameters. Color buttons open an RGBA picker;
    alpha controls opacity. Checkboxes and rotation presets are also per node.
@@ -84,7 +86,7 @@ Generation samples only that node's upstream stack. Use **Apply** to commit the
 drawing: fitted styled curves appear in After and PNG export. Pixel color,
 background RGBA and Show pixels are live controls; a transparent background
 overlays the upstream image. Use **Review pixels, chains and curves** for raw/cleaned
-pixels, nodes, loops, components, ordered chains and fitted geometry in **Canny graph**.
+pixels, nodes, loops, components, ordered chains and fitted geometry on the right.
 The generation dialog adds Line Tolerance in working pixels and Curve Preference.
 Its Review stage selector offers fitted curves/vertices, curves over chains,
 quadratic control polygons, and straight fits/vertices. Amber means straight,
@@ -94,11 +96,15 @@ status reports counts and maximum source-chain error, including legacy fallbacks
 that exceed the requested tolerance.
 Graph review is independent of the normal image output.
 
-New Canny nodes show fitted lines with pixels off. **Lines** controls visibility,
-color, opacity and thin/medium/thick radii in working pixels. **Lengths** chooses
-strict pixel-count thresholds or a cumulative-length distribution preset.
+New Canny nodes show fitted lines with pixels off. **Lines** pairs Long length
+with Long thickness, Medium length with Medium thickness, then Short length
+with Short thickness. These retain the existing working-pixel values. The same
+tab contains length distribution, visibility, colour and opacity; there are no
+separate radius rows or Lengths tab. Lengths use strict pixel-count thresholds
+or a cumulative-length distribution preset.
 **Ends** selects constant, linear or quadratic taper, its percent/pixel extent,
-and the endpoint radius fraction. **Shadow** queries thick-class chains with
+and the endpoint radius fraction. Only the selected percent or pixel length is
+shown; Off hides both length rows. **Shadow** queries thick-class chains with
 native Y-up offsets and a radius multiplier. **Pixels** includes pixel display,
 White Fade and background RGBA. **Chain** selects a retained chain ID and applies
 a thickness or RGBA override; From length and clearing Override line color reset
@@ -131,13 +137,50 @@ index remain retained across style, view, downstream and output-size changes.
 Normal preview/export evaluates the actual lines/quadratics per final subsample,
 with optional generated pixels and pixel/chain/vertex editing.
 
+## Files and properties
+
+**File → Recent files** remembers the last twenty successfully opened images
+across sessions. **File → Save / Save As** writes a rendered PNG; Save reuses
+the previous export path. Images are decoded and uploaded once per open.
+
+**Transform → Open / Save / Save As** reads and writes `.tsetransform` files.
+They contain the ordered stack, values, Use flags, output dimensions/DPI/sampling
+and accepted Canny drawings, including authored edits and chain styles. Source
+images, private drafts and undo history are excluded. Reopening restores retained
+geometry and rebuilds disposable GPU indices without redetection or refitting.
+Files are bounded/versioned ZIP archives; saving replaces the destination
+atomically. A failed transform load keeps the previous stack and accepted drawings.
+These files use the GPU application's format; Java transform files are not imported.
+Automatic loading uses only `.tseproperties` and `.tsetransform`; Java
+`.properties` and `.transform` files beside an image are left untouched.
+
+**Properties → Edit** opens Defaults, Sizes, Colours and Transforms tabs.
+Defaults controls
+directory properties and automatic transform loading. Sizes sets output defaults;
+Colours sets guide colours and defaults for new out-of-bounds/Canny colours;
+Transforms sets new Canny working-size and fitting defaults. Existing node values
+and drawings retain their settings. Changes apply with OK; Cancel discards them.
+Properties has Open, Save, Save As, Save Default, Load Default and Reset to System
+Default actions. Properties use the separate `.tseproperties` JSON format.
+
+Opening an image starts with an empty stack. With directory properties enabled,
+the app applies `default.tseproperties` from the image folder followed by an
+image-specific file such as `photo.tseproperties`. If the resulting properties
+enable automatic transforms, `photo.tsetransform` is loaded when present.
+Global saved defaults and recent-file history live in the ignored
+`gpu-app/.user-settings/` directory. An image open does not carry the previous
+image's stack into the next image.
+
+Run `python -m tests.smoke_workspace` for the real Qt menus, dual preview,
+recent-file restart, property application and Canny stack roundtrip checks,
+including an injected failure while staging a second drawing.
+
 ## Before / After and image controls
 
-The right-hand **Before** and **After** tabs normally compare the selected
-transform's input and output. Before includes all earlier transforms; After
-includes the selected transform and all earlier ones. Select the last row to
-view the final result. **Compare → Whole stack** compares the original source
-with the complete stack instead.
+**Before** appears on the left, the control stack in the middle, and **After**
+on the right. Both images are visible together. Before includes all earlier
+transforms; After includes the selected transform and all earlier ones. Select
+the last row to view the final result. An empty stack shows the source on both sides.
 When the selected transform is off, its Before and After images are identical
 and its guides are hidden. The hint identifies the off state.
 
@@ -164,15 +207,13 @@ after resize and at fractional display scales.
 
 Fixed rotation presets show reference guides; choose Free to drag the angle.
 Controls such as power, spline gradient, colors and boolean options remain in
-the left panel. The hint below the image identifies when handles are on the other
-tab. In Whole stack mode, guides appear only when the selected node's coordinates
-match that view (first node on Before, last node on After). Switch to Selected
-transform to edit an intermediate node directly.
+the middle panel. Input-space handles are on Before; output-space handles are
+on After. Both sides edit the same selected transform.
 
 **Save PNG always exports the complete stack without guides**, regardless of the
-visible tab, comparison scope or selected row. Both tabs use one GL widget/context
-and the same source texture; there is no source upload or image readback on tab
-switches or drags. Up to eight shader/VAO combinations are cached by topology,
+selected row. Both views use one GL widget/context and the same source texture;
+there is no source upload or image readback on selection changes or drags.
+Up to eight shader/VAO combinations are cached by topology,
 so revisiting a warmed Before/After view reuses its program and uniform cache.
 The Use checkbox updates one boolean uniform; it bypasses both coordinate maps
 and mask/color evaluation without rebuilding the shader or uploading the source.
@@ -181,7 +222,7 @@ and mask/color evaluation without rebuilding the shader or uploading the source.
 
 | Transform | Behavior and controls |
 | --- | --- |
-| Horizontal wrap | Legacy Rotate's linear branch: `x = (x + offset) mod 1`. 0.25 moves content left by a quarter. The initial stack has one wrap at zero. |
+| Horizontal wrap | Legacy Rotate's linear branch: `x = (x + offset) mod 1`. 0.25 moves content left by a quarter. New image stacks start empty unless automatically loaded. |
 | Crop | Maps the selected left/top/right/bottom rectangle over the whole output. Defaults to the central 80%; 0/0/1/1 selects the whole input. |
 | Border | Fits the input inside the selected rectangle and paints the surrounding border with an RGBA color. |
 | Canny Edge | GPU detection, cleanup, ordered chains, fits and a spatial hierarchy. Node-owned Generate Edges includes graph/geometry review. Apply enables analytic styled lines/quadratics, taper, length classes, thick-chain shadows, White Fade and per-chain overrides, with optional pixel output. |
@@ -286,7 +327,7 @@ DPI, exercises output presets and verifies the square preview in wide and tall
 windows at fractional display scale. It writes generated files and UI captures to
 the ignored `.test-output/` directory. These tests passed on an NVIDIA RTX 4090 /
 Windows. The overlay smoke test sends actual Qt mouse gestures for every supported
-handle type, verifies selected/whole-stack image comparison, resizing, Escape,
+handle type, verifies simultaneous selected input/output comparison, resizing, Escape,
 selection changes, shader reuse, transfer counts and guide-free full-stack export.
 It checks upward-increasing height drags and a near-top stretch cutoff explicitly.
 Its explicit framebuffer captures are test-only. No Java runtime/Maven build was
@@ -295,7 +336,8 @@ The UI smoke also checks alphabetical picker-to-type mapping, actual row-checkbo
 clicks, off-state editing/reordering/reset/re-enable, hidden guides and an
 all-bypassed PNG export matching the source.
 
-The full suite now has 119 tests, including five persistence tests, ten GPU editor tests, two persistent-directory tests and eight captured Canny contract tests,
+The full suite now has 123 tests, including four transform/property file tests,
+five drawing persistence tests, ten GPU editor tests, two persistent-directory tests and eight captured Canny contract tests,
 nine real-GL neighborhood tests, eleven raster Canny tests, six graph tests and
 six Canny transform integration tests, eight fitting tests and nine styled-sampling tests.
 `smoke_neighborhood` checks the Qt 4.3 context,
@@ -386,7 +428,7 @@ GPU fits and a width-independent spatial hierarchy support styled line/quadratic
 sampling at every final output subsample. Global/per-chain color/classes, legacy
 taper, thick-chain shadows, White Fade and pixel/background layers are implemented.
 Pixel/chain/vertex editing is implemented; free Bézier-handle dragging, Woodcut
-and project persistence are later work. The preview prefers a 4.3 context where available;
+and complete projects with embedded images are later work. The preview prefers a 4.3 context where available;
 existing transforms remain usable on 3.3 devices. Canny has no CPU fallback.
 There are no placeholder controls or CPU transformation paths.
 

@@ -11,12 +11,11 @@ New nodes use Show lines on and Show pixels off, matching the Java display defau
 
 [1280 × 960 PNG export](ui/gpu-styled-canny-export.png)
 
-The selected Canny node has six style tabs:
+The selected Canny node has five style tabs:
 
 | Tab | Working controls |
 | --- | --- |
-| Lines | Show lines, RGBA, opacity, thin/medium/thick radius in working pixels |
-| Lengths | Custom hidden/thin/medium count thresholds; 25/25/25/25, 20/30/25/25 and 10/30/30/30 distributions |
+| Lines | Long, Medium and Short length/thickness pairs; length distribution presets; Show lines, RGBA and opacity |
 | Ends | Square/straight/curved taper; percent/pixel extent or Off; endpoint radius fraction |
 | Shadow | Show, X/Y-up offsets in image units /1000, radius multiplier, RGBA and opacity |
 | Pixels | Show pixels, pixel RGBA, White Fade, background RGBA |

@@ -11,7 +11,7 @@ from tse_gpu.transforms import Wrap, Crop
 
 configure_opengl()
 app = QApplication([])
-window = Window()
+window = Window(settings_dir=Path('.test-output')/'settings'/'smoke_neighborhood')
 window.show()
 failures = []
 window.preview.failed.connect(failures.append)

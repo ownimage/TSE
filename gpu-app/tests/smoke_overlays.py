@@ -16,10 +16,20 @@ from tse_gpu.transforms import (TRANSFORM_TYPES, Wrap, Crop, Border, CircleMask,
 configure_opengl()
 app = QApplication([])
 app.setStyle('Fusion')
-window = Window()
+window = Window(settings_dir=Path('.test-output')/'settings'/'smoke_overlays')
 window.show()
 errors = []
 output = Path('.test-output')
+side = 'after'
+
+
+def canvas():
+    return window.preview.before_overlay if side == 'before' else window.preview.overlay
+
+
+def select_side(value):
+    global side
+    side = value
 
 
 def settle():
@@ -41,23 +51,22 @@ def select_only(kind, tab):
         controls.list.setCurrentRow(0)
         controls.remove_button.click()
     add(kind)
-    window.preview_tabs.setCurrentIndex(0 if tab == 'before' else 1)
-    window.comparison_scope.setCurrentIndex(0)
+    select_side(tab)
     settle()
 
 
 def position(uv):
-    return window.preview.overlay.to_widget(uv).toPoint()
+    return canvas().to_widget(uv).toPoint()
 
 
 def drag(start, end, key):
-    canvas = window.preview.overlay
+    target = canvas()
     start_pixel,end_pixel = position(start),position(end)
-    hit = canvas.hit_test(start_pixel)
-    assert hit is not None and hit.key == key, (key,hit,start_pixel,canvas.image_rect)
-    QTest.mousePress(canvas,Qt.LeftButton,pos=start_pixel)
-    QTest.mouseMove(canvas,end_pixel,delay=10)
-    QTest.mouseRelease(canvas,Qt.LeftButton,pos=end_pixel)
+    hit = target.hit_test(start_pixel)
+    assert hit is not None and hit.key == key, (key,hit,start_pixel,target.image_rect)
+    QTest.mousePress(target,Qt.LeftButton,pos=start_pixel)
+    QTest.mouseMove(target,end_pixel,delay=10)
+    QTest.mouseRelease(target,Qt.LeftButton,pos=end_pixel)
     settle()
 
 
@@ -76,51 +85,32 @@ def check():
         source.save(output/'overlay-source.png')
         window.load_path(str(output/'overlay-source.png'))
         controls = window.transform_stack
+        add(Wrap)
         controls.offset.setValue(.25)
         add(Crop)
         add(LayerCake)
         controls.list.setCurrentRow(1)
-        window.preview_tabs.setCurrentIndex(0)
+        select_side('before')
         settle()
         renderer = window.preview.renderer
         source_texture = renderer.texture
-        assert window.preview.display_transforms == (Wrap(.25),)
-        # Inspect an actual GL framebuffer sample with guides hidden. Before
-        # Crop includes its upstream Wrap; Whole-stack Before is the source.
+        # Both input and output of the selected Crop appear simultaneously.
+        assert window.preview.before_transforms == (Wrap(.25),)
+        assert window.preview.display_transforms == controls.nodes[:2]
         window.show_guides.setChecked(False)
         settle()
-
-        def probe():
-            capture = window.preview.grabFramebuffer()  # Explicit test readback.
-            x = round(capture.width()/window.preview.width()*position((.0625,.125)).x())
-            y = round(capture.height()/window.preview.height()*position((.0625,.125)).y())
-            return capture.pixelColor(x,y)
-
-        assert abs(probe().red()-60) <= 2
-        window.comparison_scope.setCurrentIndex(1)
-        settle()
-        assert window.preview.display_transforms == ()
-        assert abs(probe().red()) <= 2
-        window.preview_tabs.setCurrentIndex(1)
-        settle()
-        assert window.preview.display_transforms == controls.nodes
+        capture = window.preview.grabFramebuffer()  # Test-only readback.
+        x = round(capture.width()/window.preview.width()*position((.0625,.125)).x())
+        y = round(capture.height()/window.preview.height()*position((.0625,.125)).y())
+        assert abs(capture.pixelColor(x,y).red()-60) <= 2
         window.show_guides.setChecked(True)
-        assert not window.preview.overlay.items  # Selected Crop is not final.
-        window.comparison_scope.setCurrentIndex(0)
-        settle()
-        assert window.preview.display_transforms == controls.nodes[:2]
-        # Warm both selected pipelines, then switching must reuse them.
-        window.preview_tabs.setCurrentIndex(0)
         settle()
         builds = renderer.program_build_count
         for _ in range(3):
-            window.preview_tabs.setCurrentIndex(1)
-            settle()
-            window.preview_tabs.setCurrentIndex(0)
             settle()
         assert renderer.program_build_count == builds
         original_crop = controls.nodes[1]
-        QTest.mouseClick(window.preview.overlay,Qt.LeftButton,pos=position((.104,.7)))
+        QTest.mouseClick(canvas(),Qt.LeftButton,pos=position((.104,.7)))
         assert controls.nodes[1] == original_crop
         drag((.1,.7),(.25,.7),'left')
         near(controls.nodes[1].left,.25)
@@ -139,7 +129,7 @@ def check():
         window.grab().save(str(output/'overlay-crop-before.png'))
         # Export always uses the complete stack, unaffected by tabs or guides.
         final = window.preview.export_image((8,8),1).tobytes()
-        window.preview_tabs.setCurrentIndex(1)
+        select_side('after')
         window.show_guides.setChecked(False)
         settle()
         assert window.preview.export_image((8,8),1).tobytes() == final
@@ -164,12 +154,12 @@ def check():
         drag((.5+.4*math.cos(angle),.5+.4*math.sin(angle)),(.9,.5),'rotation')
         near(min(controls.nodes[0].turns,1-controls.nodes[0].turns),0)
         controls.fields[Rotate]['preset'].setCurrentIndex(2)
-        assert not any(item.draggable for item in window.preview.overlay.items)
+        assert not any(item.draggable for item in canvas().items)
 
         select_only(Wrap,'before')
         drag((0,.6),(.4,.6),'rotation')
         near(controls.nodes[0].offset,.4)
-        window.preview_tabs.setCurrentIndex(1)
+        select_side('after')
         settle()
         drag((.6,.6),(.7,.6),'rotation')
         near(controls.nodes[0].offset,.3)
@@ -177,7 +167,7 @@ def check():
         select_only(Polar,'after')
         drag((.5,1),(.95,.5),'rotation')
         near(controls.nodes[0].rotate,.75)
-        window.preview_tabs.setCurrentIndex(0)
+        select_side('before')
         settle()
         drag((.75,.6),(.2,.6),'rotation')
         near(controls.nodes[0].rotate,.2)
@@ -188,8 +178,8 @@ def check():
         select_only(SoftSquarePolar,'before')
         drag((.375,.6),(.5,.6),'rotation')
         near(controls.nodes[0].rotate,.625)
-        window.preview_tabs.setCurrentIndex(1)
-        assert not window.preview.overlay.items
+        select_side('after')
+        assert not canvas().items
 
         select_only(LayerCake,'after')
         drag((.3,.5),(.3,.3),'cutoff')
@@ -204,13 +194,13 @@ def check():
         near(controls.nodes[0].width,.2)
         drag((.1,.8),(.1,.7),'lowest')
         near(controls.nodes[0].lowest,.3)
-        window.preview_tabs.setCurrentIndex(0)
+        select_side('before')
         settle()
         drag((.1,.6),(.1,.58),'low')
         near(controls.nodes[0].low,.42)
         controls.fields[VariableStretch3]['cutoff'].setValue(.9)
         settle()
-        cutoff = next(g for g in window.preview.overlay.items if g.key == 'cutoff')
+        cutoff = next(g for g in canvas().items if g.key == 'cutoff')
         near(cutoff.points[0][1],.1)
         drag((.1,.1),(.1,.15),'cutoff')
         near(controls.nodes[0].cutoff,.85)
@@ -226,21 +216,21 @@ def check():
         drag((.001,.2),(.001,.18),'tl')
         near(controls.nodes[0].tl,.82)
         window.grab().save(str(output/'overlay-rule-before.png'))
-        canvas = window.preview.overlay
+        target = canvas()
         original = controls.nodes[0]
-        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,1-original.py)))
-        QTest.mouseMove(canvas,position((.36,.62)),delay=10)
+        QTest.mousePress(target,Qt.LeftButton,pos=position((original.px,1-original.py)))
+        QTest.mouseMove(target,position((.36,.62)),delay=10)
         assert controls.nodes[0] != original
-        QTest.keyClick(canvas,Qt.Key_Escape)
-        QTest.mouseRelease(canvas,Qt.LeftButton,pos=position((.36,.62)))
+        QTest.keyClick(target,Qt.Key_Escape)
+        QTest.mouseRelease(target,Qt.LeftButton,pos=position((.36,.62)))
         assert controls.nodes[0] == original
         # Selection invalidates an in-flight drag, including repeated types.
         add(RuleOfThirds)
         controls.list.setCurrentRow(0)
         settle()
-        QTest.mousePress(canvas,Qt.LeftButton,pos=position((original.px,1-original.py)))
+        QTest.mousePress(target,Qt.LeftButton,pos=position((original.px,1-original.py)))
         controls.list.setCurrentRow(1)
-        QTest.mouseRelease(canvas,Qt.LeftButton,pos=position((.4,.4)))
+        QTest.mouseRelease(target,Qt.LeftButton,pos=position((.4,.4)))
         assert controls.nodes[1] == RuleOfThirds()
         assert renderer.texture is source_texture
         assert renderer.upload_count == 1

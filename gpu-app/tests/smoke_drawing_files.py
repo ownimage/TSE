@@ -7,9 +7,9 @@ from PySide6.QtWidgets import QApplication,QFileDialog
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt,QPoint
 from tse_gpu.app import Window,configure_opengl
-from tse_gpu.transforms import CannyEdge
+from tse_gpu.transforms import CannyEdge,Wrap
 
-configure_opengl();app=QApplication([]);window=Window();window.show();failures=[]
+configure_opengl();app=QApplication([]);window=Window(settings_dir=Path('.test-output')/'settings'/'smoke_drawing_files');window.show();failures=[]
 window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append)
 
 def wait(predicate):
@@ -35,6 +35,7 @@ try:
     Image.new('RGBA',(48,32),(0,0,0,255)).save(source)
     wait(lambda:window.preview.renderer is not None)
     window.load_path(str(source));controls=window.transform_stack
+    controls.type_picker.setCurrentIndex(controls.type_picker.findData(Wrap));controls.add_button.click()
     controls.type_picker.setCurrentIndex(controls.type_picker.findData(CannyEdge));controls.add_button.click()
     controls.canny_generate_button.click();generation=next(iter(window.canny_dialogs.values()))
     generation.width_input.setValue(48);generation.height_input.setValue(32)
@@ -55,9 +56,10 @@ try:
     assert r.upload_count==uploads
     window.close();app.processEvents()
 
-    window=Window();window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append);window.show()
+    window=Window(settings_dir=Path('.test-output')/'settings'/'smoke_drawing_files');window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append);window.show()
     wait(lambda:window.preview.renderer is not None)
     window.load_path(str(source));controls=window.transform_stack;r=window.preview.renderer
+    controls.type_picker.setCurrentIndex(controls.type_picker.findData(Wrap));controls.add_button.click()
     controls.type_picker.setCurrentIndex(controls.type_picker.findData(CannyEdge));controls.add_button.click()
     node=controls.selected_canny();uid=node.drawing_id
     with patch.object(QFileDialog,'getOpenFileName',return_value=(str(file),'')):

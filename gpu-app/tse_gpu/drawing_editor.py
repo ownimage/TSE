@@ -36,6 +36,7 @@ class EditorCanvas(QWidget):
         if event.button()==Qt.MiddleButton or (event.button()==Qt.LeftButton and self.space):
             self.pan=(event.position(),self.dialog.region);return
         if event.button()!=Qt.LeftButton:return
+        if not self.dialog.preview.overlay.image_rect.contains(event.position()):return
         s=self.dialog.session
         if not s.ready:return
         point=self.native(event.position());tool=self.dialog.tool.currentData()
@@ -239,6 +240,6 @@ class DrawingEditor(QDialog):
     def finish(self):
         self.timer.stop();self.preview.editor_scene=None;self.canvas.hide();self.canvas.deleteLater()
         self.gl(self.preview.renderer.editors.close);self.window.drawing_editor=None
-        self.window.transform_stack.setEnabled(True);self.window.preview_tabs.setEnabled(True)
+        self.window.transform_stack.setEnabled(True)
         self.window.update_comparison(cancel=True)
     def reject(self):self.finish();super().reject()

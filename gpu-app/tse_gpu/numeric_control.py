@@ -1,5 +1,7 @@
 """A scalar parameter with interchangeable number and slider editors."""
-from PySide6.QtCore import Qt, Signal, QSignalBlocker
+from pathlib import Path
+from PySide6.QtCore import Qt, Signal, QSignalBlocker, QSize
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QSlider,
     QToolButton, QWidget)
 
@@ -28,6 +30,19 @@ class NumericControl(QWidget):
         slider_layout.addWidget(self.readout)
         self.mode_button = QToolButton()
         self.mode_button.setCheckable(True)
+        self.mode_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.mode_button.setIconSize(QSize(16, 16))
+        self.mode_button.setFixedSize(24, 24)
+        self.mode_button.setStyleSheet('''
+            QToolButton { padding: 2px; background: #eef1f4;
+                border: 1px solid #8c9da9; border-radius: 3px; }
+            QToolButton:hover { background: white; }
+            QToolButton:pressed { background: #c5e4f6; }
+        ''')
+        # Original Java artwork, bundled locally to keep this app independent.
+        icons = Path(__file__).with_name('icons')
+        self.editor_icons = {name: QIcon(str(icons / (name+'.png')))
+            for name in ('slider', 'spinner')}
         self.mode_button.setAccessibleName(f'Switch editor for {name}')
         self.mode_button.toggled.connect(self.show_slider)
         layout = QHBoxLayout(self)
@@ -43,7 +58,7 @@ class NumericControl(QWidget):
     def show_slider(self, enabled):
         self.spinner.setVisible(not enabled)
         self.slider_page.setVisible(enabled)
-        self.mode_button.setText('Number' if enabled else 'Slider')
+        self.mode_button.setIcon(self.editor_icons['spinner' if enabled else 'slider'])
         self.mode_button.setToolTip('Switch to number spinner' if enabled else 'Switch to slider')
 
     def sync_slider(self):

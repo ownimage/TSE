@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt
 from tse_gpu.app import Window,configure_opengl
 from tse_gpu.transforms import CannyEdge,Wrap
 
-configure_opengl();app=QApplication([]);window=Window();window.show()
+configure_opengl();app=QApplication([]);window=Window(settings_dir=Path('.test-output')/'settings'/'smoke_generate_edges');window.show()
 failures=[];window.preview.failed.connect(failures.append);window.preview.neighborhood_failed.connect(failures.append)
 
 def wait_for(predicate):
@@ -28,11 +28,12 @@ try:
     window.load_path(str(Path(__file__).with_name('fixtures')/'canny'/'detector-default-input.png'))
     controls=window.transform_stack;r=window.preview.renderer
     assert not window.generate_edges_action.isEnabled()
+    controls.type_picker.setCurrentIndex(controls.type_picker.findData(Wrap));controls.add_button.click()
     a=add_canny();assert controls.canny_generate_button.isVisible() and window.generate_edges_action.isEnabled()
     before=window.preview.export_image((160,128),1).tobytes()
     QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
     dialog=window.canny_dialogs[a.drawing_id]
-    assert dialog.isVisible() and window.preview_tabs.currentIndex()==2
+    assert dialog.isVisible() and window.graph_review_id==a.drawing_id
     dialog.width_input.setValue(160);dialog.height_input.setValue(128)
     wait_for(lambda:not dialog.coalesce.isActive() and dialog.job is not None and dialog.job.status=='ready');dialog.refresh()
     draft=dialog.accepted;assert draft.statistics['chains']>0 and r.canny_result(a) is None
@@ -61,13 +62,13 @@ try:
     dialog.grab().save(str(out/'generate-edges-dialog.png'))
     window.grab().save(str(out/'fitted-curves-main.png'))
     QTest.mouseClick(dialog.keep,Qt.LeftButton)
-    assert not dialog.isVisible() and window.preview_tabs.currentIndex()==1
+    assert not dialog.isVisible() and window.graph_review_id is None
     a=controls.selected_canny();result=r.canny_result(a);assert result and result.revision==draft.revision
     applied=window.preview.export_image((160,128),1).tobytes();assert applied!=before
     assert a.generation.size==(160,128)
     window.grab().save(str(out/'generate-edges-main.png'))
     QTest.mouseClick(controls.canny_review_button,Qt.LeftButton)
-    assert window.preview_tabs.currentIndex()==2 and window.preview.canny_diagnostic[0] is result
+    assert window.graph_review_id==a.drawing_id and window.preview.canny_diagnostic[0] is result
     assert window.preview.export_image((160,128),1).tobytes()==applied
     QTest.mouseClick(controls.canny_generate_button,Qt.LeftButton)
     revision=result.revision;texture=result.texture('graph');chain_buffer=result.buffer('chain_pixels')

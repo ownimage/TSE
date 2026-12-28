@@ -13,7 +13,7 @@ from tse_gpu.output_settings import OUTPUT_PRESETS
 configure_opengl()
 app = QApplication([])
 app.setStyle('Fusion')
-window = Window()
+window = Window(settings_dir=Path('.test-output')/'settings'/'smoke_ui')
 window.show()
 errors = []
 
@@ -21,22 +21,19 @@ errors = []
 def check_square_preview():
     capture = window.preview.grabFramebuffer()  # Test-only readback.
     width, height = capture.width(), capture.height()
-    side = min(width, height)
-    left, bottom = (width - side) // 2, (height - side) // 2
-    top = height - bottom - side
+    viewports = window.preview.image_viewports((width, height))
     uniforms = window.preview.renderer._uniforms
-    assert uniforms['output_size'] == (float(side), float(side)), (uniforms, (width,height),
-        (window.preview.width(),window.preview.height(),window.preview.devicePixelRatioF()))
+    left, bottom, side, _ = viewports[-1]
+    assert uniforms['output_size'] == (float(side), float(side))
     assert uniforms['viewport_origin'] == (float(left), float(bottom))
-    # Generated source has blue=0 everywhere. Check all four square edges are
-    # painted, and any surrounding margin has the blue=33 clear color.
-    for x, y in ((left, top + side // 2), (left + side - 1, top + side // 2),
-                 (left + side // 2, top), (left + side // 2, top + side - 1)):
-        assert capture.pixelColor(x, y).blue() == 0
-    if left:
-        assert abs(capture.pixelColor(0, height // 2).blue() - 33) <= 1
-    if top:
-        assert abs(capture.pixelColor(width // 2, 0).blue() - 33) <= 1
+    for left, bottom, side, _ in viewports:
+        top = height-bottom-side
+        for x, y in ((left, top+side//2), (left+side-1, top+side//2),
+                     (left+side//2, top), (left+side//2, top+side-1)):
+            assert capture.pixelColor(x, y).blue() == 0
+        if top:
+            assert abs(capture.pixelColor(left+side//2, 0).blue()-33) <= 1
+
 
 
 def check():
@@ -50,6 +47,9 @@ def check():
         window.load_path(str(output / 'source.png'))
         window.show_guides.setChecked(False)  # Pixel assertions inspect the image alone.
         controls = window.transform_stack
+        assert controls.list.count() == 0
+        controls.type_picker.setCurrentIndex(controls.type_picker.findData(Wrap))
+        controls.add_button.click()
         assert controls.list.count() == 1
         assert not controls.up_button.isEnabled() and not controls.down_button.isEnabled()
         controls.offset.setValue(.25)
@@ -251,10 +251,9 @@ def check():
         controls.type_picker.setCurrentIndex(controls.type_picker.findText(Crop.title))
         controls.add_button.click()
         controls.crop_fields['left'].setValue(.25)
-        window.preview_tabs.setCurrentIndex(0)
         window.show_guides.setChecked(True)
         app.processEvents()
-        assert window.preview.overlay.items
+        assert window.preview.before_overlay.items
 
         def check_gl(label):
             # OpenGL error queries require the widget's context to be current;
@@ -293,7 +292,7 @@ def check():
         controls.crop_fields['left'].setValue(.2)
         click_use(0)
         assert controls.nodes[0] == Crop(left=.2)
-        assert window.preview.overlay.items
+        assert window.preview.before_overlay.items
         click_use(0)
         click_use(1)
         assert all(not node.enabled for node in controls.nodes)
